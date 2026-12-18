@@ -1,0 +1,45 @@
+# Gizli bilgiler ve ortam degiskenleri (.env.example repoda kalir)
+.env
+.env.*
+!.env.example
+
+# Node.js bagimliliklari ve onbellek
+node_modules/
+.npm/
+.eslintcache
+*.tsbuildinfo
+
+# Log dosyalari
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# SQLite veritabani ve WAL/SHM dosyalari (data/sources.json takip edilir)
+*.sqlite
+*.sqlite3
+*.sqlite-shm
+*.sqlite-wal
+*.db
+*.db-shm
+*.db-wal
+
+# Test kapsami ve gecici dosyalar
+coverage/
+.nyc_output/
+tmp/
+temp/
+
+# Isletim sistemi dosyalari
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Editor ve IDE dosyalari
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
