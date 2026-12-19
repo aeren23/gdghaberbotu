@@ -40,3 +40,21 @@ Yalnızca sona ekle. Biçim: `## YYYY-MM-DD — kısa başlık`, altında ne yap
 
 - Paketin repo adresini içermediği fark edildi. `AGENTS.md` içine "Repo ve kurulum" bölümü (adres, `git pull` uyarısı, klon/branch/test komutları) ve `state.md` içine "Repo" bölümü eklendi.
 - Repo erişimi (yazma izni mi, fork mu) açık soru olarak kaydedildi.
+
+---
+
+## 2026-12-19 — F0 Hazırlık ve iskelet
+
+**Ne yapıldı**
+- `toprakkilic/gdghaberbotu` (`main`, `1540f4c`) `C:\Users\alihe\gdghaberbotu` konumuna klonlandı, `feature/haber-botu-dagitim` dalı açıldı.
+- Tasarım paketi kopyalandı ve commit edildi (`3802f20`).
+- `grammy@1.48.0` ve `node-cron@4.6.0` kuruldu. Node v22.20.0 üzerinde `npm ci` ve `npm test` (17/17) sorunsuz geçti.
+- `package.json` (`start`, `dev`), `.env.example`, `.gitignore` (`storage/`), `config.json`, `src/config/index.js`, `src/services/logger.js`, `src/bot/createBot.js`, `src/index.js`, `tests/config.test.js` eklendi.
+- A'nın kodu incelendiğinde bulunan `markDraftAsSent` sorunu için **ADR-017** yazıldı; ADR-008 güncellendi, ADR-011'e `late` notu eklendi, `spec.md` §2 tablosu güncellendi.
+
+**Dikkat**
+- Yerel Node sürümü `v22.20.0` (`EBADENGINE` uyarısı normal); `Dockerfile` Node 24 kalacak.
+- Docker 28.1.1 yüklü.
+- Canlı `/id` denemesi token/.env hazır olunca kullanıcı tarafından yapılacak.
+
+**Sıradaki:** F1.

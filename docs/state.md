@@ -1,15 +1,15 @@
 # Durum
 
 **Son güncelleme:** 2026-12-19
-**Çalışma dalı:** `feature/haber-botu-dagitim` (henüz açılmadı)
-**Sıradaki faz:** F0 — Hazırlık ve iskelet
+**Çalışma dalı:** `feature/haber-botu-dagitim` (açıldı)
+**Sıradaki faz:** F1 — Render ve bot storage
 **Akış şeması (Whiteboard):** https://claude.ai/artifact/GJ6yt8EkBAET1asFAvTEsm
 
 ## Repo
 
 - Kişi A'nın reposu: https://github.com/toprakkilic/gdghaberbotu (`main`, commit `1540f4c` "init" — 18 Aralık 2026'da incelendi).
-- Kişi B'nin dalı: `feature/haber-botu-dagitim` (henüz açılmadı).
-- Yazma erişimi / fork durumu: **belirsiz** (aşağıdaki açık sorulara bak).
+- Kişi B'nin dalı: `feature/haber-botu-dagitim` (açıldı, yerel klon: `C:\Users\alihe\gdghaberbotu`).
+- Yazma erişimi / fork durumu: **karar verildi** — kullanıcının fork'undan A'nın `main`'ine PR açılacak.
 - Not: Repo kökünde `README.md` yalnızca başlık içeriyor; F6'da gerçek README yazılacak.
 
 ## Mevcut durum
@@ -26,7 +26,7 @@
 
 | Faz | Durum |
 |---|---|
-| F0 Hazırlık ve iskelet | ⬜ |
+| F0 Hazırlık ve iskelet | 🟡 Kod ve testler tamam; canlı `/id` testi kullanıcıda |
 | F1 Render ve bot storage | ⬜ |
 | F2a draftService ve kanallar | ⬜ |
 | F2b Telegram kanalı, yetki, /taslak | ⬜ |
@@ -53,15 +53,22 @@
 
 ## Açık sorular
 
-0. **Repo kimin altında ilerleyecek?** (Özgün belgedeki açık soru #1.) Seçenekler: (a) A'nın reposuna yazma erişimi almak, (b) fork edip PR açmak, (c) gdgocpau organizasyonunda yeni repoya taşımak. Karar çıkana kadar (b) ile ilerlenebilir; bu F0'ı bloklamaz ama F7'deki merge adımını etkiler.
+0. **Repo kimin altında ilerleyecek?** — Karar verildi (2026-12-19): (b) Kullanıcının kendi GitHub hesabına fork edilip `feature/haber-botu-dagitim` dalından A'nın `main`'ine PR açılacak.
 
-1. Bot hafta sonları da taslak üretsin mi? (Etkisi: `config.schedule` → `0 9 * * *` ya da `0 9 * * 1-5`. Varsayılan: her gün.)
-2. E-posta kanalı açılacak mı, açılırsa alıcılar kim? (Varsayılan: kapalı. Açılırsa yalnızca sabah taslağı gider.)
+1. Bot hafta sonları da taslak üretsin mi? — Karar verildi (2026-12-19): Her gün (`0 9 * * *`).
+2. E-posta kanalı açılacak mı, açılırsa alıcılar kim? — Karar verildi (2026-12-19): Brevo HTTP API ile kod yazılacak, `config.json`'da varsayılan kapalı (`enabled: false`). Açılırsa alıcılar sonra eklenecek.
 3. Gerçek kullanım grubunun ID'si ve prod bot token'ı kimde olacak?
 4. Gemini için kalıcı anahtar hangi hesaptan? (Öneri: GDG ortak hesabı.)
 
+## Bekleyen canlı denemeler (kullanıcı)
+
+- F0: BotFather test botu aç, grubu supergroup yap, `.env` doldur, `/id` ile chat ID al.
+
 ## Kişi A'ya sorular / notlar
 
+- **`markDraftAsSent(draft)` hatası (`src/content/index.js:303-308`, `src/content/storage.js:99,106-112`):** `ON CONFLICT DO UPDATE` ile `published_at`'ı `null` yapıyor ve orijinal İngilizce RSS başlığının üzerine Türkçe `draft.title` yazıyor. Bu da benzer başlık elemesini (`filter.js:106,150`) zayıflatıyor. B tarafı ADR-017 ile "Paylaşıldı" butonunda bu fonksiyonu çağırmıyor.
+- **SQLite `busy_timeout` önerisi (`src/content/storage.js:23-24`):** `WAL` açık ama `busy_timeout` ayarlı değil. B kendi bağlantısında `busy_timeout = 5000` ayarlıyor; A'nın bağlantısında da eklenmesi önerilir.
+- **Yeniden yazma doğrulama hatası (`src/content/index.js:153`):** `Yeniden yazilan taslak dogrulamadan gecemedi` mesajı `NO_VALID_DRAFT` için `spec.md` §2 tablosuna eklendi (`dogrulamadan gecemedi`).
 - `samples/` klasöründeki 10 örnek taslağı üretip commit eder misin? Ekip değerlendirmesi (10'dan 8'i "olduğu gibi paylaşılabilir") buna bağlı.
 - Bilgi: "Başka haber" ile geçilen taslaklar da `seen_items`'a yazılıyor (ADR-008). Şimdilik böyle kalıyor; deneme döneminde aday havuzu daralırsa konuşalım.
 

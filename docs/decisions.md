@@ -94,7 +94,7 @@ Biçim: Bağlam → Karar → Gerekçe → Sonuç. Yeni karar en alta eklenir. K
 ---
 
 ## ADR-008 — "Üretildi = gönderildi" davranışını kabul ediyoruz
-**Durum:** Kabul · 2026-12-18
+**Durum:** Kısmen yerine geçti: ADR-017 · 2026-12-18
 
 **Bağlam:** A'nın `generateDraft` fonksiyonu, `recordAsSeen` varsayılan `true` olduğu için haberi üretildiği anda `seen_items` tablosuna yazıyor. "Başka haber" ile reddedilen taslak da 14 gün tekrar gelmiyor ve kategori rotasyonunu etkiliyor.
 
@@ -140,7 +140,7 @@ Biçim: Bağlam → Karar → Gerekçe → Sonuç. Yeni karar en alta eklenir. K
 - Sonuç ne zaman gelirse gelsin ilgili mesaja yazılır.
 - Sert sınır 3 dakika (`config.hardTimeoutMs = 180000`). Aşılırsa kullanıcıya hata gösterilir ve kilit açılır. Arka planda sonradan gelen sonuç `drafts` tablosuna `late` durumuyla kaydedilir ve gruba "Geç gelen taslak" olarak ayrı mesajla gönderilir. Haber yine boşa gitmez.
 
-**Gerekçe:** Kabul kriterindeki 60 saniye çoğu durumda tutar. Tutmadığında kullanıcıya dürüst bir ara durum göstermek, hata gösterip haberi kaybetmekten iyidir.
+**Sonuç:** Kabul kriterindeki 60 saniye çoğu durumda tutar. Tutmadığında kullanıcıya dürüst bir ara durum göstermek, hata gösterip haberi kaybetmekten iyidir. `late` durumundaki taslaklar da işlem yapılabilir sayılır: callback'ler `status ∈ {pending, late}` kabul eder ve `pendingForDay` her iki durumu da döndürür.
 
 ---
 
@@ -201,3 +201,16 @@ Biçim: Bağlam → Karar → Gerekçe → Sonuç. Yeni karar en alta eklenir. K
 **Karar:** `src/services/errors.js` içinde `classifyError(err) → { code, userMessage, transient }`. A'nın hata metinleri ve SDK hataları bu tabloyla eşlenir (bkz. `spec.md` §2). Grupta ham hata metni gösterilmez, ham metin yalnızca loga yazılır.
 
 **Gerekçe:** A'nın mesajları teknik ve ASCII Türkçe. Ekip "ne oldu, ne yapmalıyım" sorusunun cevabını görmeli. `transient` alanı ADR-013'teki tekrar kararını besler.
+
+---
+
+## ADR-017 — "Paylaşıldı" butonunda `markDraftAsSent` çağrılmayacak
+**Durum:** Kabul · 2026-12-19 (ADR-008'in `markDraftAsSent` maddesinin yerine)
+
+**Bağlam:** Kişi A'nın kodu incelendiğinde `markDraftAsSent(draft)` fonksiyonunun (`src/content/index.js:303-308`, `src/content/storage.js:99,106-112`) `ON CONFLICT DO UPDATE` ile `seen_items.published_at` alanını `null` yaptığı ve orijinal İngilizce RSS başlığını Türkçe taslak başlığıyla (`draft.title`) ezdiği görüldü. Bu durum A'nın benzer başlık elemesini (`filter.js:106,150`) zayıflatıyor.
+
+**Karar:** "Paylaşıldı" (`ok`) butonunda `markDraftAsSent` çağrılmayacak. Haber zaten üretim anında `recordAsSeen: true` ile `seen_items` tablosuna yazıldığı için bu çağrı zorunlu değildir.
+
+**Gerekçe:** A'nın alanına (`src/content/`) dokunmadan benzerlik elemesini korumak ve mevcut `seen_items` kaydını bozmamak.
+
+**Sonuç:** Paylaşım bilgisi yalnızca B'nin `drafts` tablosunda (`status='shared'`, `shared_by`, `updated_at`) tutulur. Hata Kişi A'ya `docs/state.md` üzerinden bildirilir.

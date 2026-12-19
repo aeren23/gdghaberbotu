@@ -73,7 +73,7 @@ import { CATEGORY_EMOJI } from './content/formatter.js';
 |---|---|---|---|
 | `RSS kaynaklarindan hic haber alinamadi` | `NO_FEEDS` | evet | ⚠️ Haber kaynaklarına ulaşılamadı. Biraz sonra tekrar denenecek. |
 | `uygun yeni haber adayi kalmadi` | `NO_CANDIDATES` | hayır | ℹ️ Son 36 saatte paylaşılmamış uygun haber kalmadı. |
-| `adaydan gecerli taslak uretilemedi` | `NO_VALID_DRAFT` | hayır | ⚠️ Adayların hiçbiri doğrulamadan geçemedi. /taslak ile tekrar deneyebilirsiniz. |
+| `adaydan gecerli taslak uretilemedi` / `dogrulamadan gecemedi` | `NO_VALID_DRAFT` | hayır | ⚠️ Adayların hiçbiri doğrulamadan geçemedi. /taslak ile tekrar deneyebilirsiniz. |
 | `onbellekte bulunamadi` | `CACHE_MISS` | hayır | Bu haber artık önbellekte yok, "Başka haber"i deneyin. |
 | `GEMINI_API_KEY` | `NO_API_KEY` | hayır | ⚠️ Gemini API anahtarı tanımlı değil. Sunucudaki .env dosyasını kontrol edin. |
 | HTTP 429 / `RESOURCE_EXHAUSTED` | `QUOTA` | evet | ⚠️ Gemini kotası doldu. |
@@ -82,7 +82,7 @@ import { CATEGORY_EMOJI } from './content/formatter.js';
 | `HardTimeoutError` | `TIMEOUT` | hayır | ⚠️ Taslak 3 dakikada hazırlanamadı. Hazır olursa ayrıca gönderilecek. |
 | diğer | `UNKNOWN` | hayır | ⚠️ Taslak üretilemedi. Ayrıntılar loglarda. |
 
-Eşleşme, mesajın küçük harfe çevrilmiş halinde alt dize araması ile yapılır. A mesajlarını değiştirirse bu tablo ve `errors.test.js` güncellenir.
+Eşleşme, hem mesajın hem de desenlerin küçük harfe çevrilmiş halinde alt dize araması ile yapılır; `QUOTA`/`NETWORK` için `err.status` (429, 500–599) ve `err.cause?.code` de kontrol edilir. A mesajlarını değiştirirse bu tablo ve `errors.test.js` güncellenir.
 3. **Süre:** Bir çağrı en kötü durumda 6 aday × (sayfa indirme 12 sn zaman aşımı + 2 LLM çağrısı) yapabilir. Kabul kriterindeki 60 saniyeyi aşabilir. Çağrı iptal edilemez. B tarafı 45 sn'de ara durum gösterir, 3 dk sert sınır koyar ve geç gelen sonucu yine teslim eder (ADR-011).
 4. **Veritabanı:** A'nın kodu her çağrıda kendi SQLite bağlantısını açıp kapatır. Dosya yolu `DB_PATH` env değişkeninden okunur (varsayılan `./data/haber-botu.sqlite`). WAL modu açık.
 5. **Eşzamanlılık:** İki `generateDraft` çağrısı aynı anda çalışırsa aynı haberi seçebilir. Eşzamanlı çağrıyı önlemek B'nin işi (ADR-006).
