@@ -2,7 +2,7 @@
 
 **Son güncelleme:** 2026-12-19
 **Çalışma dalı:** `feature/haber-botu-dagitim` (açıldı)
-**Sıradaki faz:** F4 — Zamanlama, /durum, hata bildirimi
+**Sıradaki faz:** F5 — E-posta kanalı
 **Akış şeması (Whiteboard):** https://claude.ai/artifact/GJ6yt8EkBAET1asFAvTEsm
 
 ## Repo
@@ -31,7 +31,7 @@
 | F2a draftService ve kanallar | ✅ |
 | F2b Telegram kanalı, yetki, /taslak | 🟡 Kod ve testler tamam; canlı /taslak testi kullanıcıda |
 | F3 Callback'ler | 🟡 Kod ve testler tamam; canlı buton ve wa.me testi kullanıcıda |
-| F4 Zamanlama, /durum, hata bildirimi | ⬜ |
+| F4 Zamanlama, /durum, hata bildirimi | 🟡 Kod ve testler tamam; SCHEDULE_OVERRIDE ve hata testi kullanıcıda |
 | F5 E-posta kanalı | ⬜ |
 | F6 Docker, compose, README | ⬜ |
 | F7 Uçtan uca deneme ve teslim | ⬜ |
@@ -65,6 +65,7 @@
 - F0: BotFather test botu aç, grubu supergroup yap, `.env` doldur, `/id` ile chat ID al.
 - F2b: Test grubunda `/taslak` çalıştır (gerçek üretim süresini ölçüp `docs/log.md`'ye ekle), yetkisiz sohbetten `/taslak` ve (production'da) `/id` yanıtsız kaldığını doğrula.
 - F3: Test grubunda Yeniden yaz (`rw`), Başka haber (`nx`) ve Paylaşıldı (`ok`) butonlarını dene (ikinci `ok` tıklaması, aynı günün diğer taslağının kapanması). Telefonda en uzun örnek taslakla `wa.me` butonunun hazır metinle açıldığını doğrula.
+- F4: `SCHEDULE_OVERRIDE="*/2 * * * *"` ile 2 dakikada bir taslak geldiğini doğrula. `GEMINI_API_KEY` bilerek bozulunca botun çökmediğini, gruba `NO_API_KEY` mesajı gittiğini, tekrar denenmediğini ve `/durum` komutunun hatayı gösterdiğini kontrol et. 09:00–12:00 arasında yeniden başlatma telafisini (bugünün sabah taslağı yokken üretip, varken atladığını) ve `/kaynaklar` çıktısını canlı dene.
 
 ## Kişi A'ya sorular / notlar
 

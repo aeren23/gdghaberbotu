@@ -11,21 +11,46 @@ import { createCommandHandlers } from './commands.js';
  *   logger: ReturnType<typeof import('../services/logger.js').createLogger>,
  *   draftService?: ReturnType<typeof import('../services/draftService.js').createDraftService>,
  *   telegramChannel?: ReturnType<typeof import('../channels/telegramChannel.js').createTelegramChannel>,
- *   storage?: import('../services/botStorage.js').BotStorage
+ *   storage?: import('../services/botStorage.js').BotStorage,
+ *   scheduler?: { getNextRun: () => Date | null } | null,
+ *   loadSourcesFn?: typeof import('../content/rssCollector.js').loadSources
  * }} deps
  */
-export function createBot({ config, logger, draftService, telegramChannel, storage }) {
+export function createBot({
+  config,
+  logger,
+  draftService,
+  telegramChannel,
+  storage,
+  scheduler,
+  loadSourcesFn,
+}) {
   const bot = new Bot(config.telegramBotToken);
 
   // Yetki kontrolü her zaman ilk middleware olarak çalışır.
   bot.use(createAuthMiddleware(config));
 
-  const handlers = createCommandHandlers({ config, draftService, telegramChannel, logger });
+  const handlers = createCommandHandlers({
+    config,
+    draftService,
+    telegramChannel,
+    storage,
+    scheduler,
+    loadSourcesFn,
+    timezone: config.timezone,
+    logger,
+  });
   bot.command('id', handlers.handleId);
 
   if (draftService && telegramChannel) {
     bot.command('taslak', handlers.handleTaslak);
   }
+
+  if (storage) {
+    bot.command('durum', handlers.handleDurum);
+  }
+
+  bot.command('kaynaklar', handlers.handleKaynaklar);
 
   if (storage && draftService && telegramChannel) {
     bot.callbackQuery(

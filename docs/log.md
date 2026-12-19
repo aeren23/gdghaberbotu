@@ -138,3 +138,30 @@ Yalnızca sona ekle. Biçim: `## YYYY-MM-DD — kısa başlık`, altında ne yap
 - Canlı test grubunda buton akışları ve telefonda en uzun taslakla `wa.me` linki kullanıcı tarafından denenecek.
 
 **Sıradaki:** F4.
+
+---
+
+## 2026-12-19 — F4 Zamanlama, telafi, /durum, /kaynaklar ve hata yakalayıcılar
+
+**Ne yapıldı**
+- `src/scheduler.js`: `shouldRunCatchUp({ now, config, storage })` saf fonksiyonu ve `createScheduler({ config, storage, draftService, channels, notifier, cronLib, clock, logger })` eklendi.
+  - Telafi penceresi `config.morningStart || '09:00'` ile `config.catchUpUntil || '12:00'` arasında yerel saat (`HH:MM`) sözlük karşılaştırmasıyla ve `!storage.hasMorningRun(day)` koşuluyla değerlendirilir (`SCHEDULE_OVERRIDE` ile `config.schedule` değişse de telafi penceresi etkilenmez, ADR-013).
+  - `start()`, `node-cron` v4 `schedule` metodunu `timezone`, `noOverlap: true` ve `name: 'morning-draft'` seçenekleriyle çağırır. Tetiklenince `draftService.run({ trigger: 'cron' })` → `channels.broadcast(draft, { key, trigger })` (ADR-012) çalıştırır; hatada `classifyError` çıktısını loglar ve `notifier.notifyError(classified)` çağırır, süreç düşmez.
+  - `runCatchUpIfNeeded()` koşul doğruysa `trigger: 'startup'` ile aynı akışı çalıştırır. `getNextRun()` ve `stop()` (`stop` + `destroy`) görev yaşam döngüsünü yönetir.
+- `src/bot/commands.js`: `createCommandHandlers` içine `storage`, `scheduler`, `loadSourcesFn = loadSources` (`../content/rssCollector.js`), `timezone` ve `clock` eklendi.
+  - `handleDurum`: `storage.lastRun()` kaydını okunur Türkçe HTML olarak döndürür (yerel gün/saat, tetikleyici, deneme sayısı, sonuç, kaynak, toplam token, varsa hata kodu ve gizli bilgi kalıplarından temizlenip kısaltılmış hata, sonraki planlı çalışma zamanı veya `"Planlanmadı"`). Kayıt yoksa `"Henüz bir çalışma kaydı yok."` + sonraki çalışma zamanını yazar.
+  - `handleKaynaklar`: `loadSourcesFn()` sonucunu kategori sırasına göre (`ai`, `dev`, `gaming`, `career`) `CATEGORY_EMOJI` ve Türkçe etiketlerle (`Yapay Zekâ`, `Yazılım`, `Oyun`, `Kariyer`) gruplar; `escapeHtml` ve `link_preview_options: { is_disabled: true }` uygular. Okuma hatasında loglar ve ham hata olmadan kısa Türkçe mesaj döner.
+- `src/bot/createBot.js`: `scheduler` ve `loadSourcesFn` opsiyonlarını `createCommandHandlers`'a iletir; `storage` varsa `/durum`, her zaman `/kaynaklar` komutunu kaydeder.
+- `src/index.js`:
+  - `unhandledRejection` (loglar) ve `uncaughtException` (loglar ve `process.exit(1)`) dinleyicileri eklendi.
+  - `notifier`, `telegramChannel.sendRaw(text)` ile (`parse_mode` olmadan düz metin, link önizlemesi kapalı) bağlandı.
+  - Normal modda (`!config.idOnlyMode`) açılışta `storage.markInterruptedRuns()` (ADR-015) çağrılır, `scheduler.start()` başlatılır ve `bot.start({ onStart })` içinde polling döngüsünü bloklamadan `scheduler.runCatchUpIfNeeded()` tetiklenir (hatası yakalanıp loglanır). `idOnlyMode`'da cron ve telafi başlatılmaz.
+  - Kapanışta (`SIGINT`/`SIGTERM`): `scheduler?.stop()`, `await draftService.waitForActive(10000)` (ADR-015), `await bot.stop()`, `storage.close()`, `process.exit(0)`.
+- `tests/scheduler.test.js`: 15 yeni birim test eklendi (`shouldRunCatchUp` sınır saatleri ve `runs` koşulları, `createScheduler` seçenek/başarı/hata/telafi/`getNextRun`/`stop`/`broadcast` hatası, `handleDurum` kayıt yok/başarılı/hatalı + HTML escape + gizli bilgi maskeleme, `handleKaynaklar` gruplama + HTML escape + hata durumu, `createBot` bağlantısı). `npm test` → 98/98 geçti.
+
+**Dikkat**
+- `src/content/` klasörüne dokunulmadı (`loadSources` ve `CATEGORY_EMOJI` yalnızca import edildi); yeni npm paketi eklenmedi.
+- Cron callback'i hatayı içeride yakalayıp Promise döndürür; böylece `node-cron` v4 `noOverlap: true` davranışı etkin çalışır ve `unhandledRejection` oluşmaz.
+- `SCHEDULE_OVERRIDE`, `NO_API_KEY` hata akışı ve 09:00–12:00 telafi denemesi kullanıcı tarafından test grubunda yapılacak.
+
+**Sıradaki:** F5.

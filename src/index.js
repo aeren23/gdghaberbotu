@@ -8,6 +8,16 @@ import { createNotifier } from './services/notifier.js';
 import { createChannels } from './channels/index.js';
 import { createTelegramChannel } from './channels/telegramChannel.js';
 import { createBot } from './bot/createBot.js';
+import { createScheduler } from './scheduler.js';
+
+process.on('unhandledRejection', (reason) => {
+  log.error('unhandled_rejection', { error: reason });
+});
+
+process.on('uncaughtException', (err) => {
+  log.error('uncaught_exception', { error: err });
+  process.exit(1);
+});
 
 async function main() {
   let config;
@@ -59,25 +69,43 @@ async function main() {
     },
   });
 
-  // F4 zamanlayıcı ve hata bildirimi kancalarında bağlanacak.
   const channels = createChannels({ telegram: telegramChannel, logger: log });
   const notifier = createNotifier({
-    sendMessage: (text) =>
-      bot.api.sendMessage(config.telegramChatId, text, {
-        link_preview_options: { is_disabled: true },
-      }),
+    sendMessage: (text) => telegramChannel.sendRaw(text),
     logger: log,
   });
-  void channels;
-  void notifier;
 
-  bot = createBot({ config, logger: log, draftService, telegramChannel, storage });
+  /** @type {ReturnType<typeof createScheduler> | null} */
+  let scheduler = null;
+  if (!config.idOnlyMode) {
+    const interrupted = storage.markInterruptedRuns();
+    if (interrupted > 0) {
+      log.warn('interrupted_runs_marked', { count: interrupted });
+    }
+    scheduler = createScheduler({
+      config,
+      storage,
+      draftService,
+      channels,
+      notifier,
+      logger: log,
+    });
+    scheduler.start();
+  }
+
+  bot = createBot({ config, logger: log, draftService, telegramChannel, storage, scheduler });
 
   let shuttingDown = false;
   const shutdown = async (signal) => {
     if (shuttingDown) return;
     shuttingDown = true;
     log.info('bot_stopping', { signal });
+    scheduler?.stop();
+    try {
+      await draftService.waitForActive(10000);
+    } catch (err) {
+      log.error('draft_wait_error', { error: err });
+    }
     try {
       await bot.stop();
     } catch (err) {
@@ -98,11 +126,23 @@ async function main() {
     nodeEnv: config.nodeEnv,
     timezone: config.timezone,
     schedule: config.schedule,
+    scheduleOverridden: config.scheduleOverridden,
     idOnlyMode: config.idOnlyMode,
     emailEnabled: config.channels.email.enabled,
   });
 
-  await bot.start();
+  await bot.start({
+    onStart: () => {
+      log.info('bot_started', {
+        nextRun: scheduler?.getNextRun()?.toISOString() ?? null,
+      });
+      if (scheduler) {
+        void scheduler.runCatchUpIfNeeded().catch((err) => {
+          log.error('scheduler_catchup_error', { error: err });
+        });
+      }
+    },
+  });
 }
 
 main().catch((err) => {
