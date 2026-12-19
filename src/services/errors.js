@@ -25,8 +25,25 @@ export class HardTimeoutError extends Error {
 }
 
 /**
+ * Manuel taslak üretiminde bekleme süresi (cooldown) veya günlük limit aşıldığında fırlatılır.
+ */
+export class RateLimitError extends Error {
+  /**
+   * @param {string} message
+   * @param {{ reason?: 'cooldown'|'daily_limit', retryAfterSec?: number, limit?: number }} [options]
+   */
+  constructor(message, { reason = 'cooldown', retryAfterSec, limit } = {}) {
+    super(message);
+    this.name = 'RateLimitError';
+    this.reason = reason;
+    this.retryAfterSec = retryAfterSec;
+    this.limit = limit;
+  }
+}
+
+/**
  * @typedef {{
- *   code: 'NO_FEEDS'|'NO_CANDIDATES'|'NO_VALID_DRAFT'|'CACHE_MISS'|'NO_API_KEY'|'QUOTA'|'NETWORK'|'BUSY'|'TIMEOUT'|'UNKNOWN',
+ *   code: 'NO_FEEDS'|'NO_CANDIDATES'|'NO_VALID_DRAFT'|'CACHE_MISS'|'NO_API_KEY'|'QUOTA'|'NETWORK'|'BUSY'|'TIMEOUT'|'RATE_LIMITED'|'UNKNOWN',
  *   userMessage: string,
  *   transient: boolean
  * }} ClassifiedError
@@ -87,6 +104,21 @@ export function classifyError(err) {
       code: 'TIMEOUT',
       transient: false,
       userMessage: '⚠️ Taslak 3 dakikada hazırlanamadı. Hazır olursa ayrıca gönderilecek.',
+    };
+  }
+
+  if (err instanceof RateLimitError) {
+    if (err.reason === 'daily_limit') {
+      return {
+        code: 'RATE_LIMITED',
+        transient: false,
+        userMessage: `⚠️ Bugünkü manuel taslak limitine (${err.limit}/${err.limit}) ulaşıldı. Yarın veya sabah 09:00'da tekrar deneyebilirsiniz.`,
+      };
+    }
+    return {
+      code: 'RATE_LIMITED',
+      transient: false,
+      userMessage: `⏳ Çok sık istek yapıldı. Lütfen ${Math.max(1, err.retryAfterSec ?? 1)} saniye sonra tekrar deneyin.`,
     };
   }
 

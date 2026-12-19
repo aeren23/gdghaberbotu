@@ -84,8 +84,8 @@ describe('render helpers', () => {
     const text = '🤖 *Yapay Zeka & Geliştirme*\nğüşıöç ĞÜŞİÖÇ ile yeni haber.\n🔗 https://example.com\n💬 Sizce nasıl?';
     const link = buildWhatsAppLink(text);
 
-    assert.ok(link.startsWith('https://wa.me/?text='));
-    const encoded = link.slice('https://wa.me/?text='.length);
+    assert.ok(link.startsWith('https://api.whatsapp.com/send?text='));
+    const encoded = link.slice('https://api.whatsapp.com/send?text='.length);
     assert.ok(!encoded.includes('\n'));
     assert.ok(!encoded.includes('🤖'));
     assert.equal(decodeURIComponent(encoded), text);

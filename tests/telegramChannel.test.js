@@ -66,12 +66,13 @@ function makeLogger() {
 }
 
 describe('buildDraftKeyboard', () => {
-  it('3 satırlı inline klavyeyi wa.me bağlantısı ve kısa callback_data ile üretir', () => {
+  it('3 satırlı inline klavyeyi api.whatsapp.com/send bağlantısı ve kısa callback_data ile üretir', () => {
     const draft = makeDraft();
     const keyboard = buildDraftKeyboard(42, draft);
     const rows = keyboard.inline_keyboard;
 
     assert.equal(rows.length, 3);
+    assert.ok(rows[0][0].url.startsWith('https://api.whatsapp.com/send?text='));
     assert.deepEqual(rows[0], [
       { text: "📲 WhatsApp'ta paylaş", url: buildWhatsAppLink(draft.text) },
     ]);

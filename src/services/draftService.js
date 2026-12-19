@@ -1,5 +1,5 @@
 import { generateDraft } from '../content/index.js';
-import { BusyError, HardTimeoutError, classifyError } from './errors.js';
+import { BusyError, HardTimeoutError, RateLimitError, classifyError } from './errors.js';
 import { log } from './logger.js';
 import { getLocalDay } from './time.js';
 
@@ -67,8 +67,11 @@ function extractMetrics(metrics, draft) {
  *     slowNoticeMs?: number,
  *     hardTimeoutMs?: number,
  *     retryDelayMs?: number,
+ *     manualCooldownMs?: number,
+ *     dailyManualLimit?: number,
  *     timezone?: string,
- *     dbPath?: string
+ *     dbPath?: string,
+ *     sourcesPath?: string
  *   },
  *   logger?: { info: Function, warn: Function, error: Function },
  *   onLate?: (payload: { draft: any, key: number, runId: number, trigger: string }) => unknown | Promise<unknown>
@@ -92,10 +95,20 @@ export function createDraftService({
   const retryDelayMs = Number.isFinite(config?.retryDelayMs)
     ? /** @type {number} */ (config.retryDelayMs)
     : DEFAULT_RETRY_DELAY_MS;
+  const manualCooldownMs =
+    Number.isFinite(config?.manualCooldownMs) && /** @type {number} */ (config.manualCooldownMs) >= 0
+      ? /** @type {number} */ (config.manualCooldownMs)
+      : 0;
+  const dailyManualLimit =
+    Number.isFinite(config?.dailyManualLimit) && /** @type {number} */ (config.dailyManualLimit) >= 0
+      ? /** @type {number} */ (config.dailyManualLimit)
+      : 0;
   const timezone = config?.timezone || DEFAULT_TIME_ZONE;
 
   /** @type {symbol | null} */
   let activeToken = null;
+  /** @type {number | null} */
+  let lastManualAtMs = null;
   /** @type {Set<Promise<unknown>>} */
   const activeTasks = new Set();
 
@@ -124,10 +137,10 @@ export function createDraftService({
     const startedDate = clock();
     const startedAt = startedDate.toISOString();
     const startedMs = startedDate.getTime();
-    const runId = storage.startRun({ trigger, attempt, startedAt });
 
     // Mutex kontrolü (ADR-006)
     if (activeToken !== null) {
+      const runId = storage.startRun({ trigger, attempt, startedAt });
       const busyErr = new BusyError();
       const classified = classifyError(busyErr);
       const wrapped = attachClassified(busyErr, classified);
@@ -150,11 +163,61 @@ export function createDraftService({
       return Promise.reject(wrapped);
     }
 
+    const isManual = trigger === 'command' || trigger === 'button';
+    if (isManual) {
+      if (manualCooldownMs > 0) {
+        let lastMs = lastManualAtMs;
+        if (lastMs === null) {
+          const prevManual = storage.lastManualRun?.();
+          const prevTs = prevManual?.finished_at || prevManual?.started_at;
+          lastMs = prevTs ? Date.parse(prevTs) : Number.NaN;
+        }
+        const elapsed = clock().getTime() - lastMs;
+        if (Number.isFinite(lastMs) && elapsed >= 0 && elapsed < manualCooldownMs) {
+          const retryAfterSec = Math.ceil((manualCooldownMs - elapsed) / 1000);
+          const rateErr = new RateLimitError(
+            `Manuel istek bekleme süresi aktif (${retryAfterSec} sn).`,
+            { reason: 'cooldown', retryAfterSec },
+          );
+          const classified = classifyError(rateErr);
+          const wrapped = attachClassified(rateErr, classified);
+          logger.warn('draft_rate_limited', { trigger, reason: 'cooldown', retryAfterSec });
+          return Promise.reject(wrapped);
+        }
+      }
+
+      if (dailyManualLimit > 0) {
+        const used = storage.countManualRunsForDay?.(getLocalDay(clock(), timezone)) ?? 0;
+        if (used >= dailyManualLimit) {
+          const rateErr = new RateLimitError(
+            `Günlük manuel taslak limitine ulaşıldı (${used}/${dailyManualLimit}).`,
+            { reason: 'daily_limit', limit: dailyManualLimit },
+          );
+          const classified = classifyError(rateErr);
+          const wrapped = attachClassified(rateErr, classified);
+          logger.warn('draft_rate_limited', {
+            trigger,
+            reason: 'daily_limit',
+            used,
+            limit: dailyManualLimit,
+          });
+          return Promise.reject(wrapped);
+        }
+      }
+    }
+
+    const runId = storage.startRun({ trigger, attempt, startedAt });
     const token = Symbol('draft_run');
     activeToken = token;
+    if (isManual) {
+      lastManualAtMs = clock().getTime();
+    }
     const releaseLock = () => {
       if (activeToken === token) {
         activeToken = null;
+        if (isManual) {
+          lastManualAtMs = clock().getTime();
+        }
       }
     };
 
@@ -187,6 +250,7 @@ export function createDraftService({
     if (sameItemId !== undefined) generateOpts.sameItemId = sameItemId;
     if (excludeIds !== undefined) generateOpts.excludeIds = excludeIds;
     if (config?.dbPath) generateOpts.dbPath = config.dbPath;
+    if (config?.sourcesPath) generateOpts.sourcesPath = config.sourcesPath;
 
     return new Promise((resolve, reject) => {
       slowTimer = timers.setTimeout(() => {

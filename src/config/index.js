@@ -49,6 +49,13 @@ export function buildConfig({ env = {}, fileConfig = {} } = {}) {
   const isProduction = nodeEnv === 'production';
   const scheduleOverride = cleanString(env.SCHEDULE_OVERRIDE);
   const dbPath = path.resolve(cleanString(env.DB_PATH) || './storage/haber-botu.sqlite');
+  const sourcesPath = path.resolve(
+    cleanString(env.SOURCES_PATH) || path.join(path.dirname(dbPath), 'sources.json'),
+  );
+  const telegramAdminIds = cleanString(env.TELEGRAM_ADMIN_IDS)
+    .split(',')
+    .map(cleanString)
+    .filter(Boolean);
 
   const baseSchedule = cleanString(fileConfig.schedule) || '0 9 * * *';
   const schedule = scheduleOverride || baseSchedule;
@@ -58,6 +65,14 @@ export function buildConfig({ env = {}, fileConfig = {} } = {}) {
   const hardTimeoutMs = Number.isFinite(fileConfig.hardTimeoutMs) ? fileConfig.hardTimeoutMs : 180000;
   const catchUpUntil = cleanString(fileConfig.catchUpUntil) || '12:00';
   const retryDelayMs = Number.isFinite(fileConfig.retryDelayMs) ? fileConfig.retryDelayMs : 120000;
+  const manualCooldownMs =
+    Number.isFinite(fileConfig.manualCooldownMs) && fileConfig.manualCooldownMs >= 0
+      ? fileConfig.manualCooldownMs
+      : 30000;
+  const dailyManualLimit =
+    Number.isFinite(fileConfig.dailyManualLimit) && fileConfig.dailyManualLimit >= 0
+      ? fileConfig.dailyManualLimit
+      : 15;
 
   const warnings = [];
 
@@ -86,6 +101,7 @@ export function buildConfig({ env = {}, fileConfig = {} } = {}) {
     nodeEnv,
     isProduction,
     dbPath,
+    sourcesPath,
     schedule,
     scheduleOverridden: Boolean(scheduleOverride),
     morningStart,
@@ -94,8 +110,11 @@ export function buildConfig({ env = {}, fileConfig = {} } = {}) {
     hardTimeoutMs,
     catchUpUntil,
     retryDelayMs,
+    manualCooldownMs,
+    dailyManualLimit,
     telegramBotToken,
     telegramChatId,
+    telegramAdminIds,
     idOnlyMode: !telegramChatId,
     brevoApiKey,
     channels: {

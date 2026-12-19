@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { BusyError, HardTimeoutError, classifyError } from '../src/services/errors.js';
+import { BusyError, HardTimeoutError, RateLimitError, classifyError } from '../src/services/errors.js';
 
 describe('classifyError', () => {
   it('spec.md §2 tablosundaki tüm hata türlerini doğru kod, mesaj ve geçicilikle eşler', () => {
@@ -150,6 +150,33 @@ describe('classifyError', () => {
         },
       },
       {
+        name: 'RATE_LIMITED (cooldown)',
+        err: new RateLimitError('cooldown', { reason: 'cooldown', retryAfterSec: 12 }),
+        expected: {
+          code: 'RATE_LIMITED',
+          transient: false,
+          userMessage: '⏳ Çok sık istek yapıldı. Lütfen 12 saniye sonra tekrar deneyin.',
+        },
+      },
+      {
+        name: 'RATE_LIMITED (cooldown en az 1 saniye)',
+        err: new RateLimitError('cooldown', { reason: 'cooldown', retryAfterSec: 0 }),
+        expected: {
+          code: 'RATE_LIMITED',
+          transient: false,
+          userMessage: '⏳ Çok sık istek yapıldı. Lütfen 1 saniye sonra tekrar deneyin.',
+        },
+      },
+      {
+        name: 'RATE_LIMITED (daily_limit)',
+        err: new RateLimitError('limit', { reason: 'daily_limit', limit: 15 }),
+        expected: {
+          code: 'RATE_LIMITED',
+          transient: false,
+          userMessage: "⚠️ Bugünkü manuel taslak limitine (15/15) ulaşıldı. Yarın veya sabah 09:00'da tekrar deneyebilirsiniz.",
+        },
+      },
+      {
         name: 'UNKNOWN (bilinmeyen hata)',
         err: new Error('Beklenmeyen dahili hata'),
         expected: {
@@ -174,14 +201,21 @@ describe('classifyError', () => {
     }
   });
 
-  it('BusyError ve HardTimeoutError instanceof ile tanınır', () => {
+  it('BusyError, HardTimeoutError ve RateLimitError instanceof ile tanınır', () => {
     const busy = new BusyError();
     const timeout = new HardTimeoutError();
+    const rate = new RateLimitError('cooldown', { reason: 'cooldown', retryAfterSec: 10, limit: 15 });
     assert.equal(busy instanceof Error, true);
     assert.equal(busy instanceof BusyError, true);
     assert.equal(busy.name, 'BusyError');
     assert.equal(timeout instanceof Error, true);
     assert.equal(timeout instanceof HardTimeoutError, true);
     assert.equal(timeout.name, 'HardTimeoutError');
+    assert.equal(rate instanceof Error, true);
+    assert.equal(rate instanceof RateLimitError, true);
+    assert.equal(rate.name, 'RateLimitError');
+    assert.equal(rate.reason, 'cooldown');
+    assert.equal(rate.retryAfterSec, 10);
+    assert.equal(rate.limit, 15);
   });
 });

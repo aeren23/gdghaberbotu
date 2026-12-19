@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createBotStorage } from '../src/services/botStorage.js';
 import { createDraftService } from '../src/services/draftService.js';
-import { BusyError, HardTimeoutError } from '../src/services/errors.js';
+import { BusyError, HardTimeoutError, RateLimitError } from '../src/services/errors.js';
 import { createLogger } from '../src/services/logger.js';
 
 function makeDraft(idSuffix = '1', overrides = {}) {
@@ -648,6 +648,184 @@ describe('createDraftService', () => {
       assert.equal(calls, 1);
       assert.equal(fake.pendingCount(), 0);
       assert.equal(getAllRuns(storage).length, 1);
+    } finally {
+      storage.close();
+    }
+  });
+
+  it('manuel cooldown aktifken startRun çağırmadan RATE_LIMITED fırlatır ve süre geçince izin verir', async () => {
+    const fake = createFakeClockAndTimers('2026-12-19T06:00:00.000Z');
+    const storage = createBotStorage(':memory:', { now: fake.clock, timeZone: DEFAULT_CONFIG.timezone });
+    const logSpy = createLogSpy(fake.clock);
+    let calls = 0;
+
+    const service = createDraftService({
+      storage,
+      clock: fake.clock,
+      timers: fake.timers,
+      config: { ...DEFAULT_CONFIG, manualCooldownMs: 30000, dailyManualLimit: 15 },
+      logger: logSpy.logger,
+      generate: async () => {
+        calls += 1;
+        await fake.advance(5000);
+        return makeDraft(String(calls));
+      },
+    });
+
+    try {
+      await service.run({ trigger: 'command' });
+      assert.equal(calls, 1);
+      assert.equal(getAllRuns(storage).length, 1);
+
+      // Bitişten (06:00:05) 12 sn sonra hâlâ cooldown içinde (kalan: 18 sn)
+      await fake.advance(12000);
+      await assert.rejects(
+        () => service.run({ trigger: 'button' }),
+        (err) => {
+          assert.equal(err instanceof RateLimitError, true);
+          assert.equal(err.reason, 'cooldown');
+          assert.equal(err.retryAfterSec, 18);
+          assert.equal(err.classified.code, 'RATE_LIMITED');
+          assert.equal(err.classified.transient, false);
+          return true;
+        },
+      );
+      assert.equal(calls, 1);
+      assert.equal(getAllRuns(storage).length, 1);
+      const warnLog = logSpy.entries().find((e) => e.event === 'draft_rate_limited');
+      assert.ok(warnLog);
+      assert.equal(warnLog.reason, 'cooldown');
+      assert.equal(warnLog.retryAfterSec, 18);
+
+      // Kalan 18 sn geçince izin verilir
+      await fake.advance(18000);
+      await service.run({ trigger: 'button' });
+      assert.equal(calls, 2);
+      assert.equal(getAllRuns(storage).length, 2);
+    } finally {
+      storage.close();
+    }
+  });
+
+  it('yeniden başlatma sonrası cooldown storage.lastManualRun üzerinden uygulanır', async () => {
+    const fake = createFakeClockAndTimers('2026-12-19T06:00:20.000Z');
+    const storage = createBotStorage(':memory:', { now: fake.clock, timeZone: DEFAULT_CONFIG.timezone });
+    const logSpy = createLogSpy(fake.clock);
+    let calls = 0;
+
+    // Önceki süreçten kalma manuel çalışma: 06:00:00'da bitti.
+    const prevId = storage.startRun({ trigger: 'command', startedAt: '2026-12-19T05:59:55.000Z' });
+    storage.finishRun(prevId, { status: 'ok', finishedAt: '2026-12-19T06:00:00.000Z' });
+
+    const restartedService = createDraftService({
+      storage,
+      clock: fake.clock,
+      timers: fake.timers,
+      config: { ...DEFAULT_CONFIG, manualCooldownMs: 30000 },
+      logger: logSpy.logger,
+      generate: async () => {
+        calls += 1;
+        return makeDraft('r');
+      },
+    });
+
+    try {
+      await assert.rejects(
+        () => restartedService.run({ trigger: 'command' }),
+        (err) => {
+          assert.equal(err instanceof RateLimitError, true);
+          assert.equal(err.reason, 'cooldown');
+          assert.equal(err.retryAfterSec, 10);
+          return true;
+        },
+      );
+      assert.equal(calls, 0);
+      assert.equal(getAllRuns(storage).length, 1);
+
+      await fake.advance(10000);
+      await restartedService.run({ trigger: 'command' });
+      assert.equal(calls, 1);
+      assert.equal(getAllRuns(storage).length, 2);
+    } finally {
+      storage.close();
+    }
+  });
+
+  it('günlük manuel limit dolunca runs artmadan reddedilir; cron ve startup limitten ve cooldown dan muaftır', async () => {
+    const fake = createFakeClockAndTimers('2026-12-19T06:00:00.000Z');
+    const storage = createBotStorage(':memory:', { now: fake.clock, timeZone: DEFAULT_CONFIG.timezone });
+    const logSpy = createLogSpy(fake.clock);
+    let calls = 0;
+
+    const service = createDraftService({
+      storage,
+      clock: fake.clock,
+      timers: fake.timers,
+      config: { ...DEFAULT_CONFIG, manualCooldownMs: 30000, dailyManualLimit: 2 },
+      logger: logSpy.logger,
+      generate: async () => {
+        calls += 1;
+        return makeDraft(String(calls));
+      },
+    });
+
+    try {
+      await service.run({ trigger: 'command' });
+      await fake.advance(30000);
+      await service.run({ trigger: 'button' });
+      assert.equal(getAllRuns(storage).length, 2);
+
+      // Cooldown (06:00:30) içinde VE günlük limit (2/2) doluyken cron ve startup muaftır
+      await service.run({ trigger: 'cron' });
+      await service.run({ trigger: 'startup' });
+      assert.equal(calls, 4);
+      assert.equal(getAllRuns(storage).length, 4);
+
+      // Cooldown geçse de günlük limit (2/2) dolu olduğundan manuel istek reddedilir
+      await fake.advance(30000);
+      await assert.rejects(
+        () => service.run({ trigger: 'command' }),
+        (err) => {
+          assert.equal(err instanceof RateLimitError, true);
+          assert.equal(err.reason, 'daily_limit');
+          assert.equal(err.limit, 2);
+          assert.equal(err.classified.code, 'RATE_LIMITED');
+          assert.equal(err.classified.transient, false);
+          return true;
+        },
+      );
+      assert.equal(calls, 4);
+      assert.equal(getAllRuns(storage).length, 4);
+      const limitLog = logSpy.entries().find((e) => e.event === 'draft_rate_limited' && e.reason === 'daily_limit');
+      assert.ok(limitLog);
+      assert.equal(limitLog.used, 2);
+      assert.equal(limitLog.limit, 2);
+    } finally {
+      storage.close();
+    }
+  });
+
+  it('config.sourcesPath tanımlıysa generate opsiyonlarına iletilir', async () => {
+    const fake = createFakeClockAndTimers('2026-12-19T06:00:00.000Z');
+    const storage = createBotStorage(':memory:', { now: fake.clock, timeZone: DEFAULT_CONFIG.timezone });
+    const logSpy = createLogSpy(fake.clock);
+    let capturedOpts;
+
+    const service = createDraftService({
+      storage,
+      clock: fake.clock,
+      timers: fake.timers,
+      config: { ...DEFAULT_CONFIG, sourcesPath: '/tmp/custom-sources.json' },
+      logger: logSpy.logger,
+      generate: async (opts) => {
+        capturedOpts = opts;
+        return makeDraft('s');
+      },
+    });
+
+    try {
+      await service.run({ trigger: 'command' });
+      assert.equal(capturedOpts.sourcesPath, '/tmp/custom-sources.json');
     } finally {
       storage.close();
     }

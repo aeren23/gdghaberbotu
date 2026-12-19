@@ -67,13 +67,14 @@ export function renderTelegramHtml(
 }
 
 /**
- * Verilen taslak metninden WhatsApp paylaşım (`wa.me`) bağlantısı üretir.
+ * Verilen taslak metninden WhatsApp paylaşım (`api.whatsapp.com/send`) bağlantısı üretir.
+ * (`wa.me` yönlendirmesi bazı istemcilerde emoji karakterlerini bozabilir.)
  *
  * @param {string} text
  * @returns {string}
  */
 export function buildWhatsAppLink(text) {
-  return `https://wa.me/?text=${encodeURIComponent(String(text ?? ''))}`;
+  return `https://api.whatsapp.com/send?text=${encodeURIComponent(String(text ?? ''))}`;
 }
 
 /**

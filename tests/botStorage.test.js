@@ -167,6 +167,74 @@ describe('BotStorage', () => {
     }
   });
 
+  it('countManualRunsForDay ve lastManualRun BUSY/RATE_LIMITED ve cron/startup kayıtlarını hariç tutar, yerel güne uyar', () => {
+    const storage = createBotStorage(':memory:', { timeZone: 'Europe/Istanbul' });
+    try {
+      assert.equal(storage.countManualRunsForDay('2026-12-19'), 0);
+      assert.equal(storage.lastManualRun(), null);
+
+      // cron ve startup hariç
+      const cronId = storage.startRun({ trigger: 'cron', startedAt: '2026-12-19T06:00:00.000Z' });
+      storage.finishRun(cronId, { status: 'ok', finishedAt: '2026-12-19T06:00:10.000Z' });
+      const startupId = storage.startRun({ trigger: 'startup', startedAt: '2026-12-19T06:05:00.000Z' });
+      storage.finishRun(startupId, { status: 'ok', finishedAt: '2026-12-19T06:05:10.000Z' });
+      assert.equal(storage.countManualRunsForDay('2026-12-19'), 0);
+      assert.equal(storage.lastManualRun(), null);
+
+      // Saat dilimi sınırı: UTC 2026-12-18T22:30 -> Istanbul 2026-12-19 01:30
+      const cmdOkId = storage.startRun({ trigger: 'command', startedAt: '2026-12-18T22:30:00.000Z' });
+      storage.finishRun(cmdOkId, { status: 'ok', finishedAt: '2026-12-18T22:30:10.000Z' });
+
+      // button + BUSY dışındaki hata sayılır
+      const btnErrId = storage.startRun({ trigger: 'button', startedAt: '2026-12-19T07:00:00.000Z' });
+      storage.finishRun(btnErrId, {
+        status: 'error',
+        finishedAt: '2026-12-19T07:00:05.000Z',
+        errorCode: 'QUOTA',
+        error: '429',
+      });
+
+      // BUSY ve RATE_LIMITED hariç
+      const busyId = storage.startRun({ trigger: 'command', startedAt: '2026-12-19T07:01:00.000Z' });
+      storage.finishRun(busyId, {
+        status: 'error',
+        finishedAt: '2026-12-19T07:01:00.000Z',
+        errorCode: 'BUSY',
+        error: 'busy',
+      });
+      const rateId = storage.startRun({ trigger: 'button', startedAt: '2026-12-19T07:02:00.000Z' });
+      storage.finishRun(rateId, {
+        status: 'error',
+        finishedAt: '2026-12-19T07:02:00.000Z',
+        errorCode: 'RATE_LIMITED',
+        error: 'limited',
+      });
+
+      // Önceki İstanbul günü (UTC 2026-12-18T20:59 -> Istanbul 2026-12-18 23:59)
+      const prevDayId = storage.startRun({ trigger: 'command', startedAt: '2026-12-18T20:59:00.000Z' });
+      storage.finishRun(prevDayId, { status: 'ok', finishedAt: '2026-12-18T20:59:10.000Z' });
+
+      assert.equal(storage.countManualRunsForDay('2026-12-19'), 2);
+      assert.equal(storage.countManualRunsForDay('2026-12-18'), 1);
+      assert.equal(storage.countManualRunsForDay('2026-12-18', 'UTC'), 2);
+      assert.equal(storage.lastManualRun().id, prevDayId);
+
+      // Daha yeni BUSY, RATE_LIMITED ve cron kayıtları lastManualRun değerini değiştirmez
+      const newerBusy = storage.startRun({ trigger: 'command', startedAt: '2026-12-19T08:00:00.000Z' });
+      storage.finishRun(newerBusy, {
+        status: 'error',
+        finishedAt: '2026-12-19T08:00:00.000Z',
+        errorCode: 'BUSY',
+        error: 'busy',
+      });
+      const newerCron = storage.startRun({ trigger: 'cron', startedAt: '2026-12-19T08:01:00.000Z' });
+      storage.finishRun(newerCron, { status: 'ok', finishedAt: '2026-12-19T08:01:05.000Z' });
+      assert.equal(storage.lastManualRun().id, prevDayId);
+    } finally {
+      storage.close();
+    }
+  });
+
   it('dosya yolunda üst klasörleri oluşturur, WAL ve busy_timeout ayarlar', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gdg-bot-storage-'));
     const dbPath = path.join(tmpDir, 'nested', 'dir', 'test.sqlite');

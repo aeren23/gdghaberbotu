@@ -381,6 +381,50 @@ export class BotStorage {
   }
 
   /**
+   * Verilen yerel günde `trigger ∈ {command, button}` olan ve `BUSY`/`RATE_LIMITED` dışındaki çalışma sayısını döndürür.
+   *
+   * @param {string} day YYYY-MM-DD biçiminde yerel gün
+   * @param {string} [timeZone]
+   * @returns {number}
+   */
+  countManualRunsForDay(day, timeZone = this.timeZone) {
+    const dayStartUtc = Date.parse(`${day}T00:00:00.000Z`);
+    const minIso = new Date(dayStartUtc - DAY_MS).toISOString();
+    const maxIso = new Date(dayStartUtc + 2 * DAY_MS).toISOString();
+    const rows = this.db
+      .prepare(`
+        SELECT started_at
+        FROM runs
+        WHERE trigger IN ('command', 'button')
+          AND (error_code IS NULL OR error_code NOT IN ('BUSY', 'RATE_LIMITED'))
+          AND started_at >= ?
+          AND started_at <= ?
+      `)
+      .all(minIso, maxIso);
+
+    return rows.filter((row) => getLocalDay(new Date(row.started_at), timeZone) === day).length;
+  }
+
+  /**
+   * `trigger ∈ {command, button}` olan ve `BUSY`/`RATE_LIMITED` dışındaki en son çalışma kaydını döndürür.
+   *
+   * @returns {RunRecord | null}
+   */
+  lastManualRun() {
+    const row = this.db
+      .prepare(`
+        SELECT *
+        FROM runs
+        WHERE trigger IN ('command', 'button')
+          AND (error_code IS NULL OR error_code NOT IN ('BUSY', 'RATE_LIMITED'))
+        ORDER BY id DESC
+        LIMIT 1
+      `)
+      .get();
+    return row ?? null;
+  }
+
+  /**
    * Açılışta yarım kalmış (`status = 'running'`) çalışma kayıtlarını `interrupted` olarak işaretler (ADR-015).
    *
    * @param {string} [finishedAt]

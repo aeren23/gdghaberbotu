@@ -79,6 +79,54 @@ describe('Config (buildConfig)', () => {
     assert.equal(cfg.warnings.length, 1);
     assert.match(cfg.warnings[0], /BREVO_API_KEY/);
   });
+
+  it('manualCooldownMs, dailyManualLimit, telegramAdminIds ve sourcesPath varsayılanlarını ve override değerlerini uygular', () => {
+    const defaults = buildConfig({
+      env: { TELEGRAM_BOT_TOKEN: 'dummy-token' },
+      fileConfig: BASE_FILE_CONFIG,
+    });
+    assert.equal(defaults.manualCooldownMs, 30000);
+    assert.equal(defaults.dailyManualLimit, 15);
+    assert.deepEqual(defaults.telegramAdminIds, []);
+    assert.equal(Object.isFrozen(defaults.telegramAdminIds), true);
+    assert.equal(defaults.sourcesPath, path.resolve('./storage/sources.json'));
+
+    // DB_PATH değişirse varsayılan sourcesPath aynı klasörü izler; 0 değeri korunur.
+    const fromDbDir = buildConfig({
+      env: {
+        TELEGRAM_BOT_TOKEN: 'dummy-token',
+        DB_PATH: './custom-data/bot.sqlite',
+        TELEGRAM_ADMIN_IDS: ' 123 , , 456 , ',
+      },
+      fileConfig: {
+        ...BASE_FILE_CONFIG,
+        manualCooldownMs: 0,
+        dailyManualLimit: 0,
+      },
+    });
+    assert.equal(fromDbDir.manualCooldownMs, 0);
+    assert.equal(fromDbDir.dailyManualLimit, 0);
+    assert.deepEqual(fromDbDir.telegramAdminIds, ['123', '456']);
+    assert.equal(Object.isFrozen(fromDbDir.telegramAdminIds), true);
+    assert.equal(fromDbDir.sourcesPath, path.resolve('./custom-data/sources.json'));
+
+    // SOURCES_PATH ve geçersiz sayısal değerler
+    const overridden = buildConfig({
+      env: {
+        TELEGRAM_BOT_TOKEN: 'dummy-token',
+        DB_PATH: './custom-data/bot.sqlite',
+        SOURCES_PATH: './other/my-sources.json',
+      },
+      fileConfig: {
+        ...BASE_FILE_CONFIG,
+        manualCooldownMs: -5,
+        dailyManualLimit: Number.NaN,
+      },
+    });
+    assert.equal(overridden.manualCooldownMs, 30000);
+    assert.equal(overridden.dailyManualLimit, 15);
+    assert.equal(overridden.sourcesPath, path.resolve('./other/my-sources.json'));
+  });
 });
 
 describe('Logger (createLogger)', () => {
