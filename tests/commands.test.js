@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createBot } from '../src/bot/createBot.js';
-import { createCommandHandlers } from '../src/bot/commands.js';
+import { BOT_COMMANDS, createCommandHandlers } from '../src/bot/commands.js';
 import { createBotStorage } from '../src/services/botStorage.js';
 import { createLogger } from '../src/services/logger.js';
 
@@ -91,8 +91,11 @@ describe('kaynak yönetim komutları ve /durum manuel kullanım', () => {
     assert.equal(options.parse_mode, 'HTML');
     assert.equal(options.link_preview_options.is_disabled, true);
     assert.ok(text.includes('/kaynak_ekle dev https://example.com/rss.xml Örnek Blog'));
-    assert.ok(text.includes('ai'));
-    assert.ok(text.includes('career'));
+    assert.ok(text.includes('<code>ai</code> (Yapay Zekâ)'));
+    assert.ok(text.includes('<code>dev</code> (Yazılım)'));
+    assert.ok(text.includes('<code>gaming</code> (Oyun)'));
+    assert.ok(text.includes('<code>career</code> (Kariyer)'));
+    assert.ok(text.includes('yazılım'));
   });
 
   it('/kaynak_ekle yönetici için yer tutucu gönderir ve başarı mesajıyla günceller', async () => {
@@ -279,6 +282,7 @@ describe('kaynak yönetim komutları ve /durum manuel kullanım', () => {
 
     assert.equal(serviceListCalled, true);
     assert.equal(fallbackCalled, false);
+    assert.ok(ctx.replies[0].text.includes('🤖 <b>Yapay Zekâ (ai)</b>'));
     assert.ok(ctx.replies[0].text.includes('Dinamik Kaynak'));
   });
 
@@ -401,5 +405,101 @@ describe('kaynak yönetim komutları ve /durum manuel kullanım', () => {
     assert.ok(apiCalls.some((c) => c.method === 'editMessageText' && c.payload.text.includes('Test Feed')));
     assert.ok(apiCalls.some((c) => c.method === 'sendMessage' && c.payload.text.includes('Kaynak silindi')));
     assert.ok(apiCalls.some((c) => c.method === 'editMessageText' && c.payload.text.includes('1/1 kaynak çalışıyor')));
+  });
+
+  it('BOT_COMMANDS Telegram setMyCommands biçim kurallarına uyar', () => {
+    const names = BOT_COMMANDS.map((c) => c.command);
+    assert.deepEqual(names, [
+      'taslak',
+      'durum',
+      'kaynaklar',
+      'kaynak_test',
+      'kaynak_ekle',
+      'kaynak_sil',
+      'yardim',
+      'id',
+    ]);
+    assert.equal(new Set(names).size, BOT_COMMANDS.length);
+    for (const entry of BOT_COMMANDS) {
+      assert.match(entry.command, /^[a-z0-9_]{1,32}$/);
+      assert.equal(typeof entry.description, 'string');
+      assert.ok(entry.description.length >= 1 && entry.description.length <= 256);
+    }
+  });
+
+  it('/yardim kısa Türkçe HTML rehberini gösterir; createBot /yardim ve /help komutlarını bağlar', async () => {
+    const ctx = makeCtx('/yardim');
+    const handlers = createCommandHandlers({});
+    await handlers.handleYardim(ctx);
+
+    assert.equal(ctx.replies.length, 1);
+    const { text, options } = ctx.replies[0];
+    assert.equal(options.parse_mode, 'HTML');
+    assert.equal(options.link_preview_options.is_disabled, true);
+    for (const snippet of [
+      '/taslak',
+      '/durum',
+      '/kaynaklar',
+      '/kaynak_test',
+      '/yardim',
+      '/id',
+      '/kaynak_ekle &lt;kategori&gt; &lt;url&gt; &lt;Kaynak Adı&gt;',
+      '/kaynak_sil &lt;Kaynak Adı veya URL&gt;',
+      'Yapay Zekâ',
+      'Yazılım',
+      'Oyun',
+      'Kariyer',
+      'hiçbir platforma kendi başına paylaşım yapmaz',
+    ]) {
+      assert.ok(text.includes(snippet), `Eksik metin: ${snippet}`);
+    }
+
+    const logSpy = createLogSpy();
+    const apiCalls = [];
+    const bot = createBot({
+      config: {
+        telegramBotToken: '123456:fake-token',
+        telegramChatId: '-100555',
+        timezone: 'Europe/Istanbul',
+        isProduction: false,
+      },
+      logger: logSpy.logger,
+    });
+    bot.botInfo = {
+      id: 999,
+      is_bot: true,
+      first_name: 'TestBot',
+      username: 'gdg_test_bot',
+      can_join_groups: true,
+      can_read_all_group_messages: false,
+      supports_inline_queries: false,
+      can_connect_to_business: false,
+      has_main_web_app: false,
+    };
+    bot.api.config.use(async (_prev, method, payload) => {
+      apiCalls.push({ method, payload });
+      return { ok: true, result: { message_id: apiCalls.length, chat: { id: -100555 } } };
+    });
+
+    const baseMessage = (id, cmd) => ({
+      update_id: id,
+      message: {
+        message_id: id,
+        date: 1700000000,
+        chat: { id: -100555, type: 'supergroup', title: 'Test' },
+        from: { id: 123, is_bot: false, first_name: 'Ali' },
+        text: cmd,
+        entities: [{ offset: 0, length: cmd.length, type: 'bot_command' }],
+      },
+    });
+
+    await bot.handleUpdate(baseMessage(1, '/yardim'));
+    await bot.handleUpdate(baseMessage(2, '/help'));
+
+    assert.equal(apiCalls.length, 2);
+    assert.ok(apiCalls[0].payload.text.includes('GDG Haber Botu Yardım'));
+    assert.ok(apiCalls[1].payload.text.includes('GDG Haber Botu Yardım'));
+    assert.equal(apiCalls[0].payload.parse_mode, 'HTML');
+    assert.equal(apiCalls[1].payload.parse_mode, 'HTML');
   });
 });

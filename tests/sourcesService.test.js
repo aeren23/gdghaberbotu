@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createLogger } from '../src/services/logger.js';
-import { createSourcesService } from '../src/services/sourcesService.js';
+import { createSourcesService, normalizeCategory } from '../src/services/sourcesService.js';
 
 function createLogSpy() {
   /** @type {string[]} */
@@ -144,7 +144,10 @@ describe('createSourcesService', () => {
 
       await assert.rejects(
         () => service.add({ category: 'sports', url: 'https://example.com/rss', name: 'Spor' }),
-        /Geçersiz kategori/,
+        (err) =>
+          err instanceof Error &&
+          err.message ===
+            'Geçersiz kategori. Kullanılabilir: ai (Yapay Zekâ), dev (Yazılım), gaming (Oyun), career (Kariyer).',
       );
       await assert.rejects(
         () => service.add({ category: 'dev', url: 'not-a-url', name: 'Bozuk URL' }),
@@ -302,6 +305,77 @@ describe('createSourcesService', () => {
       assert.equal(fs.existsSync(fixture.sourcesPath), true);
       assert.deepEqual(capturedOpts, { sourcesPath: fixture.sourcesPath });
       assert.deepEqual(res, expected);
+    } finally {
+      fixture.cleanup();
+    }
+  });
+});
+
+describe('normalizeCategory ve Türkçe kategori takma adları', () => {
+  it('canonical kodları ve Türkçe takma adları büyük/küçük harf ve diakritik uyumlu eşler', () => {
+    const cases = [
+      ['ai', 'ai'],
+      ['AI', 'ai'],
+      ['yz', 'ai'],
+      ['YZ', 'ai'],
+      ['yapayzeka', 'ai'],
+      ['yapay-zeka', 'ai'],
+      ['yapay_zeka', 'ai'],
+      ['YAPAY-ZEKÂ', 'ai'],
+      ['dev', 'dev'],
+      ['DEV', 'dev'],
+      ['yazilim', 'dev'],
+      ['yazılım', 'dev'],
+      ['YAZILIM', 'dev'],
+      ['yazılım'.normalize('NFD'), 'dev'],
+      ['gelistirme', 'dev'],
+      ['GELİŞTİRME', 'dev'],
+      ['gaming', 'gaming'],
+      ['GAMING', 'gaming'],
+      ['oyun', 'gaming'],
+      ['  OYUN  ', 'gaming'],
+      ['career', 'career'],
+      ['CAREER', 'career'],
+      ['kariyer', 'career'],
+      ['KARİYER', 'career'],
+    ];
+    for (const [input, expected] of cases) {
+      assert.equal(normalizeCategory(input), expected, `Girdi: ${input}`);
+    }
+
+    for (const invalid of ['', '   ', null, undefined, 'sports', 'yapay zeka', 'teknoloji']) {
+      assert.equal(normalizeCategory(invalid), null, `Geçersiz girdi: ${String(invalid)}`);
+    }
+  });
+
+  it('add Türkçe takma adları kabul eder ve sources.json dosyasına canonical kodu yazar', async () => {
+    const fixture = makeSeedFixture([]);
+    try {
+      const service = createSourcesService({
+        sourcesPath: fixture.sourcesPath,
+        seedPath: fixture.seedPath,
+        fetchFeed: async () => [{ id: '1' }],
+      });
+
+      const inputs = [
+        { category: 'yazılım', name: 'Yazılım TR', expected: 'dev', url: 'https://dev1.example/rss' },
+        { category: 'YAZILIM', name: 'Yazılım Büyük', expected: 'dev', url: 'https://dev2.example/rss' },
+        { category: 'oyun', name: 'Oyun TR', expected: 'gaming', url: 'https://game.example/rss' },
+        { category: 'kariyer', name: 'Kariyer TR', expected: 'career', url: 'https://career.example/rss' },
+        { category: 'yapay-zeka', name: 'YZ Tire', expected: 'ai', url: 'https://ai1.example/rss' },
+        { category: 'yz', name: 'YZ Kısa', expected: 'ai', url: 'https://ai2.example/rss' },
+      ];
+
+      for (const item of inputs) {
+        const res = await service.add({ category: item.category, url: item.url, name: item.name });
+        assert.equal(res.source.category, item.expected);
+      }
+
+      const persisted = JSON.parse(fs.readFileSync(fixture.sourcesPath, 'utf8'));
+      assert.deepEqual(
+        persisted.map((s) => ({ name: s.name, category: s.category })),
+        inputs.map((i) => ({ name: i.name, category: i.expected })),
+      );
     } finally {
       fixture.cleanup();
     }

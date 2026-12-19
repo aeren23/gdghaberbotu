@@ -234,3 +234,19 @@ Yalnızca sona ekle. Biçim: `## YYYY-MM-DD — kısa başlık`, altında ne yap
 - `data/sources.json` yalnızca ilk açılış seed'i olarak kullanılır; çalışan ortamın aktif kaynak dosyası `storage/sources.json` yolundadır (ADR-020).
 
 **Sıradaki:** Kullanıcının canlı testleri (Windows WhatsApp Desktop emoji testi, `/kaynak_ekle`/`/kaynak_sil`/`/kaynak_test`, rate limit, F0/F2b–F5), `docker compose up -d --build` ve PR açma (F7).
+
+---
+
+## 2026-12-20 — Türkçe kategori takma adları, /yardim komutu ve Telegram menüsü
+
+**Ne yapıldı**
+- `src/services/sourcesService.js`: Türkçe büyük/küçük harf ve diakritik uyumlu `normalizeCategory(input)` yardımcısı eklendi (`ai`/`yz`/`yapayzeka`/`yapay-zeka`/`yapay_zeka` → `ai`, `dev`/`yazilim`/`gelistirme` → `dev`, `gaming`/`oyun` → `gaming`, `career`/`kariyer` → `career`). `add()` geçersiz kategoride açıklayıcı Türkçe hata fırlatıyor ve `sources.json`'a her zaman canonical kodu yazıyor.
+- `src/bot/commands.js`: Telegram `setMyCommands` biçiminde `BOT_COMMANDS` sabit dizisi ve `/yardim` (`/help`) için `handleYardim` eklendi; `handleKaynaklar` kategori başlıkları `Etiket (kod)` biçimine güncellendi; `handleKaynakEkle` kullanım metni Türkçe etiket ve takma ad bilgisini gösterecek şekilde genişletildi.
+- `src/bot/createBot.js` ve `src/index.js`: `/yardim` ve `/help` komutları bağlandı; açılışta `onStart` içinde `bot.api.setMyCommands(BOT_COMMANDS)` çağrılıyor (hata olursa `set_my_commands_failed` uyarısıyla loglanır, açılışı engellemez).
+- Testler (`tests/sourcesService.test.js`, `tests/commands.test.js`, `tests/scheduler.test.js`) ve dokümanlar (`README.md`, `docs/spec.md`) güncellendi. `npm test` → 141/141 geçti (`fail 0`).
+
+**Dikkat**
+- `src/content/` klasörüne dokunulmadı; yeni npm paketi eklenmedi; push/PR yapılmadı.
+- Kişi A'nın `VALID_CATEGORIES` sözleşmesi korundu; `sources.json`'a yalnızca `ai|dev|gaming|career` yazılır.
+
+**Sıradaki:** Kullanıcının canlı testleri (Telegram komut menüsü, `/yardim`, Türkçe kategori adlarıyla `/kaynak_ekle`, Windows WhatsApp Desktop emoji testi) ve F7.

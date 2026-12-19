@@ -479,10 +479,10 @@ describe('handleDurum ve handleKaynaklar', () => {
     assert.equal(options.parse_mode, 'HTML');
     assert.equal(options.link_preview_options.is_disabled, true);
 
-    const aiIdx = text.indexOf('🤖 <b>Yapay Zekâ</b>');
-    const devIdx = text.indexOf('💻 <b>Yazılım</b>');
-    const gameIdx = text.indexOf('🎮 <b>Oyun</b>');
-    const careerIdx = text.indexOf('🎓 <b>Kariyer</b>');
+    const aiIdx = text.indexOf('🤖 <b>Yapay Zekâ (ai)</b>');
+    const devIdx = text.indexOf('💻 <b>Yazılım (dev)</b>');
+    const gameIdx = text.indexOf('🎮 <b>Oyun (gaming)</b>');
+    const careerIdx = text.indexOf('🎓 <b>Kariyer (career)</b>');
     assert.ok(aiIdx >= 0 && aiIdx < devIdx && devIdx < gameIdx && gameIdx < careerIdx);
     assert.ok(text.includes('OpenAI &amp; Co'));
     assert.ok(text.includes('Career &lt;One&gt;'));

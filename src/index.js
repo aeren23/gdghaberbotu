@@ -9,6 +9,7 @@ import { createSourcesService } from './services/sourcesService.js';
 import { createChannels } from './channels/index.js';
 import { createEmailChannel } from './channels/emailChannel.js';
 import { createTelegramChannel } from './channels/telegramChannel.js';
+import { BOT_COMMANDS } from './bot/commands.js';
 import { createBot } from './bot/createBot.js';
 import { createScheduler } from './scheduler.js';
 
@@ -157,7 +158,12 @@ async function main() {
   });
 
   await bot.start({
-    onStart: () => {
+    onStart: async () => {
+      try {
+        await bot.api.setMyCommands(BOT_COMMANDS);
+      } catch (err) {
+        log.warn('set_my_commands_failed', { error: err });
+      }
       log.info('bot_started', {
         nextRun: scheduler?.getNextRun()?.toISOString() ?? null,
       });

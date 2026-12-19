@@ -31,6 +31,21 @@ const STATUS_LABELS = {
 };
 
 /**
+ * Telegram `setMyCommands` API'sine kaydedilen bot komut menüsü.
+ * @type {ReadonlyArray<{ command: string, description: string }>}
+ */
+export const BOT_COMMANDS = [
+  { command: 'taslak', description: 'Yeni teknoloji haberi taslağı üret' },
+  { command: 'durum', description: 'Son çalışma durumu ve günlük limit' },
+  { command: 'kaynaklar', description: 'Aktif haber kaynaklarını listele' },
+  { command: 'kaynak_test', description: 'Tüm RSS kaynaklarını canlı test et' },
+  { command: 'kaynak_ekle', description: 'Yeni RSS kaynağı ekle (yönetici)' },
+  { command: 'kaynak_sil', description: 'RSS kaynağını sil (yönetici)' },
+  { command: 'yardim', description: 'Komutlar ve kategori rehberi' },
+  { command: 'id', description: 'Sohbet ve kullanıcı ID bilgisini göster' },
+];
+
+/**
  * Tarih veya ISO string değerini belirtilen saat diliminde `YYYY-MM-DD HH:MM` biçimine çevirir.
  * @param {Date | string | null | undefined} value
  * @param {string} timeZone
@@ -63,7 +78,7 @@ function sanitizeShortError(errorText, maxLength = 160) {
 }
 
 /**
- * Telegram komut işleyicilerini (`/id`, `/taslak`, `/durum`, `/kaynaklar`, `/kaynak_ekle`, `/kaynak_sil`, `/kaynak_test`) oluşturur.
+ * Telegram komut işleyicilerini (`/id`, `/taslak`, `/durum`, `/kaynaklar`, `/kaynak_ekle`, `/kaynak_sil`, `/kaynak_test`, `/yardim`) oluşturur.
  * Sohbet yetki kontrolü `createAuthMiddleware` tarafından tek merkezde yapılır; yönetici komutları `checkAdmin` kullanır.
  *
  * @param {{
@@ -348,7 +363,7 @@ export function createCommandHandlers({
       const emoji = CATEGORY_EMOJI[category] ?? '•';
       const label = CATEGORY_LABELS[category] ?? category;
       sections.push('');
-      sections.push(`${emoji} <b>${escapeHtml(label)}</b>`);
+      sections.push(`${emoji} <b>${escapeHtml(label)} (${escapeHtml(category)})</b>`);
       for (const item of items) {
         sections.push(`• <a href="${escapeHtml(item.url)}">${escapeHtml(item.name)}</a>`);
       }
@@ -384,7 +399,7 @@ export function createCommandHandlers({
         [
           'Kullanım: <code>/kaynak_ekle &lt;kategori&gt; &lt;url&gt; &lt;Kaynak Adı&gt;</code>',
           'Örnek: <code>/kaynak_ekle dev https://example.com/rss.xml Örnek Blog</code>',
-          'Geçerli kategoriler: <code>ai</code>, <code>dev</code>, <code>gaming</code>, <code>career</code>',
+          'Kategoriler: <code>ai</code> (Yapay Zekâ), <code>dev</code> (Yazılım), <code>gaming</code> (Oyun), <code>career</code> (Kariyer) — Türkçe adlar da (ör. <code>yazılım</code>, <code>oyun</code>, <code>kariyer</code>) kabul edilir.',
         ].join('\n'),
         {
           parse_mode: 'HTML',
@@ -570,6 +585,37 @@ export function createCommandHandlers({
     }
   }
 
+  /**
+   * Komutlar ve kategori rehberini kısa Türkçe HTML olarak yanıtlar (`/yardim`, `/help`).
+   * @param {import('grammy').Context} ctx
+   */
+  async function handleYardim(ctx) {
+    const lines = [
+      '🧭 <b>GDG Haber Botu Yardım</b>',
+      '',
+      '<b>Genel komutlar</b>',
+      '• /taslak — Yeni teknoloji haberi taslağı üretir',
+      '• /durum — Son çalışma durumunu ve günlük limiti gösterir',
+      '• /kaynaklar — Aktif haber kaynaklarını listeler',
+      '• /kaynak_test — Tüm RSS kaynaklarını canlı test eder',
+      '• /yardim — Komutlar ve kategori rehberi',
+      '• /id — Sohbet ve kullanıcı ID bilgisini gösterir',
+      '',
+      '<b>Yönetici komutları</b>',
+      '• <code>/kaynak_ekle &lt;kategori&gt; &lt;url&gt; &lt;Kaynak Adı&gt;</code> — Yeni RSS kaynağı ekler',
+      '• <code>/kaynak_sil &lt;Kaynak Adı veya URL&gt;</code> — Kaynağı listeden siler',
+      '',
+      '<b>Kategoriler</b>',
+      '<code>ai</code> (Yapay Zekâ), <code>dev</code> (Yazılım), <code>gaming</code> (Oyun), <code>career</code> (Kariyer) — Türkçe adlar da desteklenir.',
+      '',
+      '<i>Not: Bot her sabah planlı saatte taslak üretir; hiçbir platforma kendi başına paylaşım yapmaz.</i>',
+    ];
+    await ctx.reply(lines.join('\n'), {
+      parse_mode: 'HTML',
+      link_preview_options: { is_disabled: true },
+    });
+  }
+
   return {
     handleId,
     handleTaslak,
@@ -578,5 +624,6 @@ export function createCommandHandlers({
     handleKaynakEkle,
     handleKaynakSil,
     handleKaynakTest,
+    handleYardim,
   };
 }

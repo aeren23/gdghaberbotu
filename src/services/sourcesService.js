@@ -11,6 +11,47 @@ import {
 import { log } from './logger.js';
 
 const MAX_SOURCE_NAME_LENGTH = 80;
+const INVALID_CATEGORY_MESSAGE =
+  'Geçersiz kategori. Kullanılabilir: ai (Yapay Zekâ), dev (Yazılım), gaming (Oyun), career (Kariyer).';
+const CATEGORY_ALIASES = new Map([
+  ['ai', 'ai'],
+  ['yz', 'ai'],
+  ['yapayzeka', 'ai'],
+  ['yapay-zeka', 'ai'],
+  ['yapay_zeka', 'ai'],
+  ['dev', 'dev'],
+  ['yazilim', 'dev'],
+  ['gelistirme', 'dev'],
+  ['gaming', 'gaming'],
+  ['oyun', 'gaming'],
+  ['career', 'career'],
+  ['kariyer', 'career'],
+]);
+
+/**
+ * Kategori girdisini Türkçe büyük/küçük harf ve diakritik uyumlu şekilde canonical koda eşler.
+ * Geçersizse `null` döner.
+ *
+ * @param {unknown} input
+ * @returns {SourceEntry['category'] | null}
+ */
+export function normalizeCategory(input) {
+  const normalized = String(input ?? '')
+    .trim()
+    .normalize('NFC')
+    .toLocaleLowerCase('tr-TR')
+    .replace(/ı/g, 'i')
+    .replace(/ğ/g, 'g')
+    .replace(/ü/g, 'u')
+    .replace(/ş/g, 's')
+    .replace(/ö/g, 'o')
+    .replace(/ç/g, 'c')
+    .replace(/â/g, 'a');
+  const canonical = CATEGORY_ALIASES.get(normalized) ?? null;
+  return canonical && VALID_CATEGORIES.has(canonical)
+    ? /** @type {SourceEntry['category']} */ (canonical)
+    : null;
+}
 
 /**
  * @typedef {{ name: string, url: string, category: 'ai'|'dev'|'gaming'|'career', weight: number }} SourceEntry
@@ -129,10 +170,9 @@ export function createSourcesService({
    * @returns {Promise<{ source: SourceEntry, itemCount: number, total: number }>}
    */
   async function add({ category, url, name, weight = 1.0 }) {
-    const cat = String(category ?? '').trim().toLowerCase();
-    if (!VALID_CATEGORIES.has(cat)) {
-      const validList = [...VALID_CATEGORIES].join(', ');
-      throw new Error(`Geçersiz kategori: "${category ?? ''}". Geçerli kategoriler: ${validList}.`);
+    const cat = normalizeCategory(category);
+    if (!cat) {
+      throw new Error(INVALID_CATEGORY_MESSAGE);
     }
 
     const rawUrl = String(url ?? '').trim();

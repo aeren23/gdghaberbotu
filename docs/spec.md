@@ -105,12 +105,14 @@ Eşleşme, hem mesajın hem de desenlerin küçük harfe çevrilmiş halinde alt
 
 - Komutlar:
   - `/taslak` (hemen yeni taslak; manuel hız sınırlamasına tabi — ADR-019)
-  - `/kaynaklar` (aktif `storage/sources.json` listesi)
-  - `/kaynak_ekle <kategori> <url> <Kaynak Adı>` (yalnızca grup yöneticisi, anonim grup yöneticisi veya `TELEGRAM_ADMIN_IDS`; canlı RSS doğrulamalı — ADR-020)
+  - `/kaynaklar` (aktif `storage/sources.json` listesi; kategori başlıklarında etiket ve kod birlikte gösterilir)
+  - `/kaynak_ekle <kategori> <url> <Kaynak Adı>` (yalnızca grup yöneticisi, anonim grup yöneticisi veya `TELEGRAM_ADMIN_IDS`; Türkçe kategori takma adları canonical `ai|dev|gaming|career` koduna normalize edilir; canlı RSS doğrulamalı — ADR-020)
   - `/kaynak_sil <Kaynak Adı veya URL>` (yalnızca grup yöneticisi, anonim grup yöneticisi veya `TELEGRAM_ADMIN_IDS`; en az 1 kaynak kalmalı — ADR-020)
   - `/kaynak_test` (tüm aktif kaynakları canlı test eder; LLM çağırmadığı için gruptaki herkese açık, eşzamanlı kilitli — ADR-020)
+  - `/yardim` (`/help`) (genel/yönetici komutları ve kategori rehberi)
   - `/durum` (son çalışma zamanı, sonucu, son hata ve `dailyManualLimit > 0` iken `Bugünkü manuel kullanım: X / Y`)
   - `/id` (sohbet ID'sini gösterir; yalnızca `TELEGRAM_CHAT_ID` boşsa ya da `NODE_ENV !== 'production'` iken çalışır)
+  - Açılışta `BOT_COMMANDS` listesi `bot.api.setMyCommands` ile kaydedilir; hata açılışı engellemez, uyarı olarak loglanır.
 - Yetki: Komutlar ve callback'ler yalnızca `TELEGRAM_CHAT_ID` grubundan kabul edilir, başka yerden gelenler sessizce yok sayılır. Kaynak değiştirme komutları (`/kaynak_ekle`, `/kaynak_sil`) ek olarak `isGroupAdmin` kontrolünden geçer; Telegram API hatasında fail-closed (`false`) davranır.
 - Hız sınırlama (ADR-019): `trigger ∈ {command, button}` için `manualCooldownMs` (varsayılan 30 sn) ve `dailyManualLimit` (varsayılan 15/gün). `cron` ve `startup` muaftır; `BUSY` ve `RATE_LIMITED` hataları sayılmaz.
 - Sertleştirme: Bot gruba eklendikten sonra BotFather'da **Allow Groups** kapatılır, böylece başkaları botu kendi gruplarına ekleyemez.

@@ -28,11 +28,14 @@ Bot yalnızca `.env` içindeki `TELEGRAM_CHAT_ID` grubundan gelen komutları ve 
 |---|---|---|
 | `/taslak` | Gruptaki herkes | Anında yeni bir taslak üretir. Önce yer tutucu mesaj atar; 45 saniyeyi aşarsa *"Hâlâ hazırlanıyor…"* olarak günceller; tamamlanınca aynı mesaj taslağa dönüşür. E-posta göndermez. Manuel hız sınırlamasına (`manualCooldownMs`, `dailyManualLimit`) tabidir. |
 | `/durum` | Gruptaki herkes | Son çalışma zamanını, tetikleyicisini, sonucunu, kaynağını, toplam token sayısını, varsa hata kodunu/özetini, `dailyManualLimit > 0` iken bugünkü manuel kullanım sayısını (`X / Y`) ve bir sonraki planlı çalışma saatini gösterir. |
-| `/kaynaklar` | Gruptaki herkes | Aktif çalışma dosyasındaki (`storage/sources.json`) RSS kaynaklarını kategoriye göre listeler. |
-| `/kaynak_ekle <kategori> <url> <Kaynak Adı>` | Grup yöneticisi / `TELEGRAM_ADMIN_IDS` | Kategori, URL, ad, yinelenen kayıt ve canlı RSS doğrulamasından sonra kaynağı `storage/sources.json` dosyasına atomik olarak ekler (rebuild gerekmez). |
+| `/kaynaklar` | Gruptaki herkes | Aktif çalışma dosyasındaki (`storage/sources.json`) RSS kaynaklarını kategori adı ve koduyla (ör. `Yazılım (dev)`) gruplayarak listeler. |
+| `/kaynak_ekle <kategori> <url> <Kaynak Adı>` | Grup yöneticisi / `TELEGRAM_ADMIN_IDS` | Kategori (canonical kodlar veya Türkçe takma adlar), URL, ad, yinelenen kayıt ve canlı RSS doğrulamasından sonra kaynağı `storage/sources.json` dosyasına atomik olarak ekler (rebuild gerekmez). |
 | `/kaynak_sil <Kaynak Adı veya URL>` | Grup yöneticisi / `TELEGRAM_ADMIN_IDS` | Verilen ad veya URL ile eşleşen kaynağı siler. Listede en az 1 kaynak kalmasını zorunlu kılar. |
 | `/kaynak_test` | Gruptaki herkes | Tüm aktif RSS kaynaklarını canlı test edip çalışan/hatalı özetini bildirir. LLM çağırmaz; aynı anda yalnızca tek test çalışır. |
+| `/yardim` (`/help`) | Gruptaki herkes | Genel ve yönetici komutlarıyla desteklenen kategorileri gösteren kısa Türkçe rehberi döndürür. |
 | `/id` | Gruptaki herkes (dev veya boş `chatId`'de her yerden) | Bulunulan sohbetin chat ID'sini döndürür. `TELEGRAM_CHAT_ID` boşken veya `NODE_ENV` `production` değilken yetkisiz sohbetlerde de çalışır; `production` ortamında `TELEGRAM_CHAT_ID` doluysa yalnızca yetkili grupta yanıt verir. |
+
+Bot açılışta Telegram komut menüsünü (`setMyCommands`) otomatik olarak kaydeder; kayıt başarısız olursa yalnızca uyarı loglar ve açılışı engellemez.
 
 ### Taslak butonları
 
@@ -134,7 +137,7 @@ Bot artık RSS kaynaklarını **Docker imajını yeniden derlemeden (`--build` o
   ```
   /kaynak_ekle dev https://example.com/rss.xml Örnek Blog
   ```
-  Geçerli kategoriler: `ai`, `dev`, `gaming`, `career`. Kaynak kaydedilmeden önce canlı RSS doğrulamasından geçirilir.
+  Kategoriler: `ai` (Yapay Zekâ), `dev` (Yazılım), `gaming` (Oyun), `career` (Kariyer). Türkçe takma adlar (`yz`, `yapay-zeka`, `yapay_zeka`, `yapayzeka`, `yazılım`, `gelistirme`, `oyun`, `kariyer`) da kabul edilir ve `sources.json` dosyasına canonical kod olarak yazılır. Kaynak kaydedilmeden önce canlı RSS doğrulamasından geçirilir.
 - Kaynak silme (yalnızca grup yöneticisi veya `TELEGRAM_ADMIN_IDS`, en az 1 kaynak kalmalıdır):
   ```
   /kaynak_sil Örnek Blog

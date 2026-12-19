@@ -57,6 +57,8 @@ export function createBot({
   }
 
   bot.command('kaynaklar', handlers.handleKaynaklar);
+  bot.command('yardim', handlers.handleYardim);
+  bot.command('help', handlers.handleYardim);
 
   if (sourcesService) {
     bot.command('kaynak_ekle', handlers.handleKaynakEkle);
