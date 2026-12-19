@@ -1,5 +1,6 @@
 import { Bot } from 'grammy';
 import { createAuthMiddleware } from './auth.js';
+import { CALLBACK_DATA_PATTERN, createCallbackHandler } from './callbacks.js';
 import { createCommandHandlers } from './commands.js';
 
 /**
@@ -26,8 +27,12 @@ export function createBot({ config, logger, draftService, telegramChannel, stora
     bot.command('taslak', handlers.handleTaslak);
   }
 
-  // `storage` F3 callback bağlantısında doğrudan kullanılacak.
-  void storage;
+  if (storage && draftService && telegramChannel) {
+    bot.callbackQuery(
+      CALLBACK_DATA_PATTERN,
+      createCallbackHandler({ storage, draftService, telegramChannel, logger }),
+    );
+  }
 
   bot.catch((err) => {
     logger.error('bot_error', { error: err.error, updateId: err.ctx?.update?.update_id });

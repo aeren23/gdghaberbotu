@@ -2,7 +2,7 @@
 
 **Son güncelleme:** 2026-12-19
 **Çalışma dalı:** `feature/haber-botu-dagitim` (açıldı)
-**Sıradaki faz:** F3 — Callback'ler
+**Sıradaki faz:** F4 — Zamanlama, /durum, hata bildirimi
 **Akış şeması (Whiteboard):** https://claude.ai/artifact/GJ6yt8EkBAET1asFAvTEsm
 
 ## Repo
@@ -30,7 +30,7 @@
 | F1 Render ve bot storage | ✅ |
 | F2a draftService ve kanallar | ✅ |
 | F2b Telegram kanalı, yetki, /taslak | 🟡 Kod ve testler tamam; canlı /taslak testi kullanıcıda |
-| F3 Callback'ler | ⬜ |
+| F3 Callback'ler | 🟡 Kod ve testler tamam; canlı buton ve wa.me testi kullanıcıda |
 | F4 Zamanlama, /durum, hata bildirimi | ⬜ |
 | F5 E-posta kanalı | ⬜ |
 | F6 Docker, compose, README | ⬜ |
@@ -64,6 +64,7 @@
 
 - F0: BotFather test botu aç, grubu supergroup yap, `.env` doldur, `/id` ile chat ID al.
 - F2b: Test grubunda `/taslak` çalıştır (gerçek üretim süresini ölçüp `docs/log.md`'ye ekle), yetkisiz sohbetten `/taslak` ve (production'da) `/id` yanıtsız kaldığını doğrula.
+- F3: Test grubunda Yeniden yaz (`rw`), Başka haber (`nx`) ve Paylaşıldı (`ok`) butonlarını dene (ikinci `ok` tıklaması, aynı günün diğer taslağının kapanması). Telefonda en uzun örnek taslakla `wa.me` butonunun hazır metinle açıldığını doğrula.
 
 ## Kişi A'ya sorular / notlar
 

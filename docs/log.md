@@ -117,3 +117,24 @@ Yalnızca sona ekle. Biçim: `## YYYY-MM-DD — kısa başlık`, altında ne yap
 - Canlı `/taslak` testi ve gerçek süre ölçümü kullanıcı tarafından test grubunda yapılacak.
 
 **Sıradaki:** F3.
+
+---
+
+## 2026-12-19 — F3 Inline buton callback'leri (rw, nx, ok)
+
+**Ne yapıldı**
+- `src/bot/callbacks.js`: `CALLBACK_DATA_PATTERN` (`/^(rw|nx|ok):(\d+)$/`) ve `createCallbackHandler({ storage, draftService, telegramChannel, logger })` eklendi.
+  - `ctx.match` (yoksa `ctx.callbackQuery?.data`) üzerinden `action` ve güvenli pozitif tamsayı `key` ayrıştırılır; geçersiz/eksik `key` veya `status ∉ {'pending', 'late'}` ise `"Bu taslak artık geçerli değil."` (`show_alert: false`) yanıtı döner (ADR-011).
+  - `rw` (Yeniden yaz): anında `"✍️ Yeniden yazılıyor…"` yanıtı, `draftService.run({ trigger: 'button', sameItemId: record.draft_id, parentKey: key, onSlow })`; `onSlow` mevcut mesaja `slowNotice: true` (ve `late` ise `lateNote: true`) ekler. Başarıda eski kayıt `replaced` yapılır ve `telegramChannel.replaceWithDraft` ile aynı mesaj yeni `key` ve klavyeyle güncellenir. Hatada (`CACHE_MISS`, `BUSY` vb.) `onSlow` gösterildiyse eski taslak ve klavyesi geri çizilir (eski `lateNote` korunur) ve `telegramChannel.sendRaw(classified.userMessage)` ile uyarı gönderilir.
+  - `nx` (Başka haber): `"🔄 Başka haber aranıyor…"` yanıtı ve `excludeIds: storage.chain(key)` (`sameItemId` yok) ile aynı akış.
+  - `ok` (Paylaşıldı): **ADR-017 gereği `markDraftAsSent` çağrılmaz.** Durum ilk `await` öncesinde yeniden kontrol edilip `storage.setStatus(key, 'shared', sharedBy)` yazılır (`sharedBy`: `first_name` + `last_name` / `first_name` / `username` / `'Bilinmeyen kullanıcı'`), `markShared` ile klavye kaldırılır, `"✅ Paylaşıldı olarak işaretlendi."` yanıtı verilir. Aynı günün diğer `pending` ve `late` taslakları `closed` yapılır ve `close` çağrılır (hatalar yutulup loglanır, ADR-014).
+  - Eşzamanlı güvenlik: `rw`/`nx` sürerken eski taslak `shared`/`closed` olmuşsa yeni taslak paylaşılmış mesajı ezmeden `telegramChannel.send` ile ayrı gönderilir (ADR-011).
+- `src/bot/createBot.js`: `storage`, `draftService` ve `telegramChannel` verildiğinde `bot.callbackQuery(CALLBACK_DATA_PATTERN, createCallbackHandler(...))` bağlandı.
+- `tests/callbacks.test.js`: 11 yeni birim test eklendi (geçersiz/olmayan `key`, `shared`/`closed`/`replaced`, `rw` başarı + `onSlow`, `nx` tam zincir `excludeIds`, `late` üzerinde `rw`/`ok`, `ok` `shared_by` öncelikleri + aynı gün kapatma + farklı gün açık kalma + `markDraftAsSent` yok kontrolü, `close` hatası yutulması, `CACHE_MISS` sonrası `onSlow` temizliği, `BUSY`, `createBot` bağlantısı, eşzamanlı `ok` sonrası `rw` ezmeme). `npm test` → 83/83 geçti.
+
+**Dikkat**
+- `src/content/` klasörüne dokunulmadı; yeni npm paketi eklenmedi.
+- `sendRaw(classified.userMessage)` HTML parse mode olmadan gönderilir; böylece `CACHE_MISS` mesajındaki çift tırnaklar ve özel karakterler bozulmadan görünür.
+- Canlı test grubunda buton akışları ve telefonda en uzun taslakla `wa.me` linki kullanıcı tarafından denenecek.
+
+**Sıradaki:** F4.
