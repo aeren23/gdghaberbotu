@@ -2,7 +2,7 @@
 
 **Son güncelleme:** 2026-12-19
 **Çalışma dalı:** `feature/haber-botu-dagitim` (açıldı)
-**Sıradaki faz:** F6 — Docker, compose, README
+**Sıradaki faz:** F7 — Uçtan uca deneme ve teslim
 **Akış şeması (Whiteboard):** https://claude.ai/artifact/GJ6yt8EkBAET1asFAvTEsm
 
 ## Repo
@@ -10,7 +10,7 @@
 - Kişi A'nın reposu: https://github.com/toprakkilic/gdghaberbotu (`main`, commit `1540f4c` "init" — 18 Aralık 2026'da incelendi).
 - Kişi B'nin dalı: `feature/haber-botu-dagitim` (açıldı, yerel klon: `C:\Users\alihe\gdghaberbotu`).
 - Yazma erişimi / fork durumu: **karar verildi** — kullanıcının fork'undan A'nın `main`'ine PR açılacak.
-- Not: Repo kökünde `README.md` yalnızca başlık içeriyor; F6'da gerçek README yazılacak.
+- Not: `README.md` F6'da yazıldı.
 
 ## Mevcut durum
 
@@ -33,7 +33,7 @@
 | F3 Callback'ler | 🟡 Kod ve testler tamam; canlı buton ve wa.me testi kullanıcıda |
 | F4 Zamanlama, /durum, hata bildirimi | 🟡 Kod ve testler tamam; SCHEDULE_OVERRIDE ve hata testi kullanıcıda |
 | F5 E-posta kanalı | 🟡 Kod ve testler tamam; canlı Brevo testi kullanıcıda |
-| F6 Docker, compose, README | ⬜ |
+| F6 Docker, compose, README | 🟡 Dosyalar hazır; docker build ve compose doğrulaması bekliyor |
 | F7 Uçtan uca deneme ve teslim | ⬜ |
 
 ## Hazır olanlar / kararlaşanlar

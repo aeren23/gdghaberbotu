@@ -185,3 +185,21 @@ Yalnızca sona ekle. Biçim: `## YYYY-MM-DD — kısa başlık`, altında ne yap
 - Canlı Brevo gönderim testi doğrulanmış gönderen adresi ve `BREVO_API_KEY` ile kullanıcı tarafından yapılacak.
 
 **Sıradaki:** F6.
+
+---
+
+## 2026-12-19 — F6 Dockerfile, compose.yaml ve README
+
+**Ne yapıldı**
+- `Dockerfile`: Tek aşamalı `node:24-bookworm-slim` imajı (ADR-007), `WORKDIR /app`, `npm ci --omit=dev`, `COPY . .`, `/app/storage` klasörünün `node:node` sahipliğiyle oluşturulması, `USER node`, `ENV NODE_ENV=production`, `CMD ["node", "src/index.js"]`.
+- `.dockerignore`: `node_modules`, `.env`, `.env.*`, `storage`, `.git`, `.gitignore`, `*.pdf`, `samples`, `tests`, `docs`, `*.log`, editör/geçici dosyalar ve SQLite uzantıları dışlandı; `data/sources.json`, `README.md` ve `KULLANIM_KILAVUZU.md` imajda bırakıldı (ADR-009).
+- `compose.yaml`: `gdg-haber-botu` servisi (`build: .`, `env_file: .env`, `environment: DB_PATH=/app/storage/haber-botu.sqlite, TZ=Europe/Istanbul, NODE_ENV=production`, `volumes: ./storage:/app/storage`, `restart: unless-stopped`, `json-file` log rotasyonu `10m`/`3`). Long polling nedeniyle `ports` eklenmedi (ADR-004).
+- `README.md`: Türkçe dokümantasyon yazıldı — proje özeti, A/B mimari özeti ([KULLANIM_KILAVUZU.md](./KULLANIM_KILAVUZU.md) bağlantısıyla), komutlar ve butonlar, yerel kurulum, `.env` ve `config.json` tabloları, test botu/supergroup kurulumu ve BotFather **Allow Groups: kapalı** güvenlik adımı, kaynak ekleme (ADR-009), Docker/sunucu kurulumu (`chown -R 1000:1000 ./storage`), sık sorunlar (`409 Conflict`, Gemini `429`, `chatId`, `storage` izni, `DB_PATH` çakışması), katkı ve test.
+- `docs/state.md`: F6 durumu `🟡 Dosyalar hazır; docker build ve compose doğrulaması bekliyor` olarak güncellendi; sıradaki faz `F7 — Uçtan uca deneme ve teslim` yapıldı.
+
+**Dikkat**
+- `src/content/` klasörüne dokunulmadı; yeni npm paketi eklenmedi; push/PR yapılmadı.
+- Bu oturumda Docker build çalıştırılmadı; `docker build` ve `compose` doğrulaması üst ajan tarafından yapılacak (`better-sqlite3` derleme hatası çıkarsa çok aşamalı build'e geçilecek).
+- `compose.yaml` içinde `environment` bloğu `.env` içindeki yerel `DB_PATH` ve `NODE_ENV` değerlerini ezer.
+
+**Sıradaki:** F7 (Docker build/compose doğrulaması sonrasında).
