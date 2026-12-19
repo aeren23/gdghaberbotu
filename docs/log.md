@@ -214,3 +214,23 @@ Yalnızca sona ekle. Biçim: `## YYYY-MM-DD — kısa başlık`, altında ne yap
 - Tüm B kodu (`main...HEAD`) spec, architecture ve ADR-003/006/010–017'ye karşı incelendi. Kritik hata, güvenlik açığı veya sert ADR ihlali bulunmadı.
 
 **Sıradaki:** Kullanıcının canlı testleri (F0, F2b–F5), `docker compose up -d --build`, fork ve PR açma (F7).
+
+---
+
+## 2026-12-20 — Kaynak yönetim servisi, admin yetki kontrolü, rate limit ve WhatsApp bağlantısı
+
+**Ne yapıldı**
+- Önceki commit (`8abdcf6`) kapsamında `api.whatsapp.com/send` linki (ADR-018) ve manuel rate limiting (ADR-019: `manualCooldownMs: 30000`, `dailyManualLimit: 15`, `RateLimitError`, `botStorage.countManualRunsForDay`/`lastManualRun`, `config.sourcesPath`, `config.telegramAdminIds`) eklendi.
+- `src/services/sourcesService.js`: `createSourcesService` eklendi (`ensureInitialized`, promise kuyruğu + `.tmp` → `rename` atomik yazım, `list`, `add` [kategori/URL/ad/yinelenen/canlı RSS doğrulaması], `remove` [ad veya normalize URL, son kaynak koruması], `testAll`). `src/content/` klasörüne dokunulmadı; yalnızca `rssCollector.js` import edildi.
+- `src/bot/auth.js`: `createAuthMiddleware` korundu; `isGroupAdmin(ctx, config)` eklendi (`TELEGRAM_ADMIN_IDS`, anonim grup yöneticisi `GroupAnonymousBot` + `senderChat.id === chat.id`, `getChatMember` `creator`/`administrator`, API hatasında fail-closed `false`).
+- `src/bot/commands.js`: `handleDurum` çıktısına `dailyManualLimit > 0` iken `Bugünkü manuel kullanım: X / Y` satırı eklendi; `handleKaynaklar` `sourcesService.list()` destekli hale getirildi; `/kaynak_ekle`, `/kaynak_sil` (admin kontrollü) ve `/kaynak_test` (herkese açık, `testingSources` kilitli, 4096 altı güvenli kırpmalı) eklendi.
+- `src/bot/createBot.js` ve `src/index.js`: `sourcesService` ve `checkAdmin` bağlantısı yapıldı; açılışta `await sourcesService.ensureInitialized()` çağrılıyor ve `sourcesService` verildiğinde `/kaynak_ekle`, `/kaynak_sil`, `/kaynak_test` kaydediliyor.
+- Birim testler eklendi/güncellendi: `tests/sourcesService.test.js` (7 test), `tests/auth.test.js` (`isGroupAdmin`, +5 test), `tests/commands.test.js` (10 test). `npm test` → 134/134 geçti (`fail 0`).
+- Dokümanlar güncellendi: `docs/decisions.md` (ADR-009 durumu + ADR-018, ADR-019, ADR-020), `docs/spec.md`, `README.md`, `docs/state.md`.
+
+**Dikkat**
+- `src/content/` klasörüne dokunulmadı; yeni npm paketi eklenmedi; push/PR yapılmadı.
+- Windows WhatsApp Desktop istemcisinde `api.whatsapp.com/send` üzerinden emoji ve satır sonu davranışının canlı olarak test edilmesi gerekiyor (ADR-018, `docs/state.md`).
+- `data/sources.json` yalnızca ilk açılış seed'i olarak kullanılır; çalışan ortamın aktif kaynak dosyası `storage/sources.json` yolundadır (ADR-020).
+
+**Sıradaki:** Kullanıcının canlı testleri (Windows WhatsApp Desktop emoji testi, `/kaynak_ekle`/`/kaynak_sil`/`/kaynak_test`, rate limit, F0/F2b–F5), `docker compose up -d --build` ve PR açma (F7).

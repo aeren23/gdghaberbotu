@@ -16,7 +16,7 @@ Proje iki bağımsız katmandan oluşur:
 Önemli mimari tercihler:
 - **Long polling:** Telegram bağlantısı `grammy` long polling ile yapılır; alan adı, TLS veya açık port gerekmez.
 - **Tek SQLite dosyası, ayrı tablolar:** İçerik hattı ve dağıtım katmanı aynı `DB_PATH` dosyasını paylaşır; dağıtım katmanı yalnızca kendi `drafts` ve `runs` tablolarına yazar.
-- **Kalıcı volume:** Docker ortamında volume `/app/storage` klasörüne bağlanır; `data/sources.json` imaj içinde kalır.
+- **Kalıcı volume:** Docker ortamında volume `/app/storage` klasörüne bağlanır; SQLite veritabanı ve çalışma RSS kaynak dosyası (`storage/sources.json`) bu volume'da saklanır. `data/sources.json` yalnızca ilk açılış seed'i olarak imaj içinde kalır.
 
 ## Komutlar ve butonlar
 
@@ -24,12 +24,15 @@ Bot yalnızca `.env` içindeki `TELEGRAM_CHAT_ID` grubundan gelen komutları ve 
 
 ### Telegram komutları
 
-| Komut | İşlevi |
-|---|---|
-| `/taslak` | Anında yeni bir taslak üretir. Önce yer tutucu mesaj atar; 45 saniyeyi aşarsa *"Hâlâ hazırlanıyor…"* olarak günceller; tamamlanınca aynı mesaj taslağa dönüşür. E-posta göndermez. |
-| `/durum` | Son çalışma zamanını, tetikleyicisini, sonucunu, kaynağını, toplam token sayısını, varsa hata kodunu/özetini ve bir sonraki planlı çalışma saatini gösterir. |
-| `/kaynaklar` | `data/sources.json` içindeki aktif RSS kaynaklarını kategoriye göre listeler. |
-| `/id` | Bulunulan sohbetin chat ID'sini döndürür. `TELEGRAM_CHAT_ID` boşken veya `NODE_ENV` `production` değilken yetkisiz sohbetlerde de çalışır; `production` ortamında `TELEGRAM_CHAT_ID` doluysa yalnızca yetkili grupta yanıt verir. |
+| Komut | Kim kullanabilir? | İşlevi |
+|---|---|---|
+| `/taslak` | Gruptaki herkes | Anında yeni bir taslak üretir. Önce yer tutucu mesaj atar; 45 saniyeyi aşarsa *"Hâlâ hazırlanıyor…"* olarak günceller; tamamlanınca aynı mesaj taslağa dönüşür. E-posta göndermez. Manuel hız sınırlamasına (`manualCooldownMs`, `dailyManualLimit`) tabidir. |
+| `/durum` | Gruptaki herkes | Son çalışma zamanını, tetikleyicisini, sonucunu, kaynağını, toplam token sayısını, varsa hata kodunu/özetini, `dailyManualLimit > 0` iken bugünkü manuel kullanım sayısını (`X / Y`) ve bir sonraki planlı çalışma saatini gösterir. |
+| `/kaynaklar` | Gruptaki herkes | Aktif çalışma dosyasındaki (`storage/sources.json`) RSS kaynaklarını kategoriye göre listeler. |
+| `/kaynak_ekle <kategori> <url> <Kaynak Adı>` | Grup yöneticisi / `TELEGRAM_ADMIN_IDS` | Kategori, URL, ad, yinelenen kayıt ve canlı RSS doğrulamasından sonra kaynağı `storage/sources.json` dosyasına atomik olarak ekler (rebuild gerekmez). |
+| `/kaynak_sil <Kaynak Adı veya URL>` | Grup yöneticisi / `TELEGRAM_ADMIN_IDS` | Verilen ad veya URL ile eşleşen kaynağı siler. Listede en az 1 kaynak kalmasını zorunlu kılar. |
+| `/kaynak_test` | Gruptaki herkes | Tüm aktif RSS kaynaklarını canlı test edip çalışan/hatalı özetini bildirir. LLM çağırmaz; aynı anda yalnızca tek test çalışır. |
+| `/id` | Gruptaki herkes (dev veya boş `chatId`'de her yerden) | Bulunulan sohbetin chat ID'sini döndürür. `TELEGRAM_CHAT_ID` boşken veya `NODE_ENV` `production` değilken yetkisiz sohbetlerde de çalışır; `production` ortamında `TELEGRAM_CHAT_ID` doluysa yalnızca yetkili grupta yanıt verir. |
 
 ### Taslak butonları
 
@@ -37,7 +40,7 @@ Her taslak tek bir Telegram mesajı olarak gelir (önizleme + kopyalanabilir `<p
 
 | Buton | İşlevi |
 |---|---|
-| `📲 WhatsApp'ta paylaş` | Taslağı `https://wa.me/?text=...` linkiyle hazır metin olarak açar. Otomatik gönderim yapmaz. |
+| `📲 WhatsApp'ta paylaş` | Taslağı `https://api.whatsapp.com/send?text=...` linkiyle hazır metin olarak açar. Otomatik gönderim yapmaz. |
 | `✍️ Yeniden yaz` | Aynı haberi Gemini ile yeniden yazar ve mevcut mesajı günceller (`rw:<key>`). |
 | `🔄 Başka haber` | Aynı zincirdeki önceki haberleri dışlayarak farklı bir haber seçer ve mevcut mesajı günceller (`nx:<key>`). |
 | `✅ Paylaşıldı` | Taslağı paylaşan kişi ve saat bilgisiyle işaretler, butonları kaldırır ve aynı günün diğer bekleyen/geç gelen taslaklarını kapatır (`ok:<key>`). |
@@ -83,6 +86,8 @@ Gizli bilgiler ve ortama özgü değerler yalnızca `.env` dosyasında tutulur. 
 | `BREVO_API_KEY` | E-posta açıksa evet | — | Brevo HTTP API anahtarı. `channels.email.enabled: true` iken eksikse e-posta kanalı uyarıyla kapatılır. |
 | `NODE_ENV` | Hayır | `development` | Çalışma ortamı (`development` veya `production`). Docker'da `compose.yaml` tarafından `production` yapılır. |
 | `SCHEDULE_OVERRIDE` | Hayır | — | Geliştirmede `config.json` içindeki `schedule` değerini ezer (ör. `*/2 * * * *`). Telafi penceresini (`morningStart`–`catchUpUntil`) etkilemez. |
+| `TELEGRAM_ADMIN_IDS` | Hayır | — | `/kaynak_ekle` ve `/kaynak_sil` komutları için ek yetkili Telegram kullanıcı ID'leri (virgülle ayrılmış). Grup yöneticileri ve anonim grup yöneticisi bu liste olmadan da yetkilidir. |
+| `SOURCES_PATH` | Hayır | `<DB_PATH klasörü>/sources.json` | Çalışma anındaki RSS kaynak dosyası yolu (Docker'da `/app/storage/sources.json`). Dosya yoksa `data/sources.json` seed olarak kopyalanır. |
 
 ## Yapılandırma (`config.json`)
 
@@ -97,6 +102,8 @@ Gizli olmayan, ortamdan bağımsız ayarlar `config.json` dosyasında tutulur (`
 | `hardTimeoutMs` | `180000` | Taslak üretimi sert zaman sınırı (ms). |
 | `catchUpUntil` | `"12:00"` | Açılış telafisi bitiş saati (`HH:MM`). Bot `morningStart` ile `catchUpUntil` arasında açılır ve bugün sabah/telafi çalışması yoksa tek bir telafi taslağı üretir. |
 | `retryDelayMs` | `120000` | Cron çalışması meşgul kilide veya geçici hataya (`429`, `5xx`, ağ hatası vb.) takılırsa tek tekrar için bekleme süresi (ms). |
+| `manualCooldownMs` | `30000` | Manuel taslak üretimleri (`/taslak`, *Yeniden yaz*, *Başka haber*) arasındaki minimum bekleme süresi (ms). `0` yapılırsa kapanır; `cron` ve açılış telafisi muaftır. |
+| `dailyManualLimit` | `15` | Bir yerel günde (`timezone`) yapılabilecek maksimum manuel taslak üretimi. `BUSY` ve `RATE_LIMITED` hataları sayılmaz. `0` yapılırsa kapanır; `cron` ve açılış telafisi muaftır. |
 | `channels.telegram.enabled` | `true` | Telegram kanalının açık/kapalı durumu. |
 | `channels.email.enabled` | `false` | E-posta kanalı (**varsayılan olarak kapalıdır**). Açık olduğunda **yalnızca sabah ve açılış telafisi taslaklarını** (`cron` / `startup`) gönderir; `/taslak` komutu ve buton yenilemeleri e-postaya gitmez. |
 | `channels.email.from` | `""` | Brevo'da doğrulanmış gönderen e-posta adresi. `enabled: true` iken zorunludur. |
@@ -113,19 +120,32 @@ Sunucudaki gerçek bot ile aynı token'ı yerelde kullanmak `409 Conflict` hatas
 3. Grubu **supergroup** yapın (ör. grup ayarlarından sohbet geçmişini yeni üyelere görünür yapın; böylece grubun kalıcı `-100...` ile başlayan ID'si oluşur ve sonradan değişmez).
 4. `.env` dosyasında `TELEGRAM_CHAT_ID` alanını boş bırakarak botu başlatın (`npm run dev`). Bot yalnızca `/id` modunda açılır.
 5. Test grubunda `/id` komutunu gönderin ve dönen `-100...` ile başlayan ID'yi `.env` dosyasındaki `TELEGRAM_CHAT_ID` alanına yazın.
-6. Botu yeniden başlatın (`npm run dev`). Artık `/taslak`, `/durum`, `/kaynaklar` ve butonlar çalışacaktır.
+6. Botu yeniden başlatın (`npm run dev`). Artık `/taslak`, `/durum`, `/kaynaklar`, `/kaynak_ekle`, `/kaynak_sil`, `/kaynak_test` ve butonlar çalışacaktır.
 
 > **Güvenlik adımı:** Bot yetkili gruba eklendikten sonra `@BotFather` → `/mybots` → botunuzu seçin → **Bot Settings** → **Allow Groups: kapalı** yapın. Böylece bot başka gruplara eklenemez.
 
-## Kaynak ekleme
+## Kaynak yönetimi
 
-RSS kaynakları `data/sources.json` dosyasında tutulur. Alan yapısı ve canlı doğrulama komutları için [KULLANIM_KILAVUZU.md](./KULLANIM_KILAVUZU.md) dosyasına bakın.
+Bot artık RSS kaynaklarını **Docker imajını yeniden derlemeden (`--build` olmadan) Telegram üzerinden** yönetmenize izin verir:
 
-Docker ortamında `data/sources.json` volume'dan değil, doğrudan imajın içinden okunur. Bu nedenle kaynak listesini değiştirdikten sonra imajı yeniden derlemeniz gerekir:
+- `data/sources.json` yalnızca ilk açılışta kullanılan **seed (başlangıç)** dosyasıdır.
+- Bot açıldığında `SOURCES_PATH` (varsayılan `./storage/sources.json`, Docker'da `/app/storage/sources.json`) dosyası yoksa `data/sources.json` oraya kopyalanır. Mevcut dosya hiçbir zaman ezilmez ve kalıcı volume içinde saklanır.
+- Yeni kaynak ekleme (yalnızca grup yöneticisi veya `TELEGRAM_ADMIN_IDS`):
+  ```
+  /kaynak_ekle dev https://example.com/rss.xml Örnek Blog
+  ```
+  Geçerli kategoriler: `ai`, `dev`, `gaming`, `career`. Kaynak kaydedilmeden önce canlı RSS doğrulamasından geçirilir.
+- Kaynak silme (yalnızca grup yöneticisi veya `TELEGRAM_ADMIN_IDS`, en az 1 kaynak kalmalıdır):
+  ```
+  /kaynak_sil Örnek Blog
+  /kaynak_sil https://example.com/rss.xml
+  ```
+- Kaynak testi (gruptaki herkes çalıştırabilir, LLM çağırmaz):
+  ```
+  /kaynak_test
+  ```
 
-```bash
-docker compose up -d --build
-```
+`data/sources.json` dosyasını düzenlemek yalnızca sıfır kurulumdaki ilk seed listesini etkiler; çalışan bir kurulumun listesi `storage/sources.json` dosyasında tutulur. Alan yapısı ve içerik hattı script'leri için [KULLANIM_KILAVUZU.md](./KULLANIM_KILAVUZU.md) dosyasına bakın.
 
 ## Docker ve sunucuya kurulum
 
@@ -165,7 +185,9 @@ Notlar:
   - `TELEGRAM_CHAT_ID` boş bırakıldığında bot yalnızca `/id` modunda açılır; zamanlama, telafi ve `/taslak` devre dışıdır.
   - `NODE_ENV=production` ve `TELEGRAM_CHAT_ID` doluyken `/id` yalnızca yetkili grupta yanıt verir.
 - **`storage` yazma izni hatası:** Linux sunucuda `./storage` klasörü `root` sahipliğinde kaldıysa container içindeki `node` kullanıcısı (UID `1000`) SQLite dosyasına yazamaz. `mkdir -p ./storage && sudo chown -R 1000:1000 ./storage` komutunu çalıştırın ve container'ı yeniden başlatın.
-- **`DB_PATH` çakışması:** İçerik hattının kendi varsayılan yolu `data/haber-botu.sqlite` olsa da `data/` klasöründe `sources.json` da yer alır. Docker volume'u kesinlikle `/app/data` yerine `/app/storage` klasörüne bağlanmalı ve `DB_PATH=/app/storage/haber-botu.sqlite` kullanılmalıdır. `compose.yaml` bu yolu container içinde zorlar; içerik hattı script'lerini Docker dışında çalıştırıyorsanız aynı veritabanını kullanmak için `.env` içinde `DB_PATH=./storage/haber-botu.sqlite` ayarının bulunduğundan emin olun.
+- **Manuel istek sınırı (`RATE_LIMITED`):** `/taslak` ve buton yenilemeleri varsayılan olarak 30 saniyede bir ve günde en fazla 15 kez çalıştırılabilir (`config.json` içindeki `manualCooldownMs` / `dailyManualLimit`). Kalan günlük kullanım `/durum` çıktısında görünür. Sabah `cron` ve açılış telafisi bu sınırlardan muaftır.
+- **`Bu komut yalnızca grup yöneticilerine açıktır`:** `/kaynak_ekle` ve `/kaynak_sil` yalnızca grup yöneticileri (`creator`/`administrator`), anonim grup yöneticisi veya `.env` içindeki `TELEGRAM_ADMIN_IDS` listesindekiler tarafından çalıştırılabilir. Telegram API hatasında güvenlik gereği komut reddedilir (fail-closed).
+- **`DB_PATH` çakışması:** İçerik hattının kendi varsayılan yolu `data/haber-botu.sqlite` olsa da `data/` klasöründe seed `sources.json` da yer alır. Docker volume'u kesinlikle `/app/data` yerine `/app/storage` klasörüne bağlanmalı ve `DB_PATH=/app/storage/haber-botu.sqlite` kullanılmalıdır. `compose.yaml` bu yolu container içinde zorlar; içerik hattı script'lerini Docker dışında çalıştırıyorsanız aynı veritabanını kullanmak için `.env` içinde `DB_PATH=./storage/haber-botu.sqlite` ayarının bulunduğundan emin olun.
 
 ## Katkı ve test
 

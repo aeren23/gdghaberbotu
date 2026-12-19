@@ -8,13 +8,13 @@ Kişi B şunlardan sorumludur:
 
 1. Kanal adaptörü arayüzü `send(draft)` ve iki adaptör: Telegram, e-posta.
 2. grammY botu: önizleme, kopyalanabilir ham metin, butonlar, callback'ler, yetki kontrolü, komutlar.
-3. `wa.me` paylaşım linki (URL-encode edilmiş; emoji ve satır sonları bozulmadan).
+3. `api.whatsapp.com/send` paylaşım linki (URL-encode edilmiş; emoji ve satır sonları bozulmadan, ADR-018).
 4. `node-cron` zamanlaması (09:00, Europe/Istanbul). Hata olursa Telegram'a hata mesajı.
 5. Config ve `.env` okuma, `.env.example` güncellemesi.
 6. `Dockerfile`, `compose.yaml` (SQLite kalıcı volume'da), sunucuya kurulum.
 7. Loglama (ne zaman çalıştı, hangi haber seçildi, kaç token harcandı) ve `README.md`.
 
-Kapsam dışı: haber seçimi, LLM istemleri, doğrulama, `sources.json`. Bunlar Kişi A'nın alanı (`src/content/`).
+Kapsam dışı: haber seçimi, LLM istemleri, doğrulama, içerik hattı seed dosyası (`src/content/`, `data/sources.json`). Çalışma anındaki kaynak listesi `storage/sources.json` üzerinde B'nin `sourcesService` servisiyle yönetilir (ADR-020).
 
 ## 2. Kişi A ile sözleşme (gerçek koddan)
 
@@ -57,6 +57,7 @@ import { CATEGORY_EMOJI } from './content/formatter.js';
 | `onMetrics: (m) => void` | Token kullanımı, seçim gerekçesi, deneme sayısı vb. | Loglama, `runs` tablosu |
 | `recordAsSeen` (varsayılan `true`) | Üretilen haberi `seen_items` tablosuna yazar | Varsayılan bırakılır |
 | `dbPath`, `storage` | Veritabanı yolu ya da enjekte edilmiş storage | `DB_PATH` env yeterli |
+| `sourcesPath` | Çalışma RSS kaynak dosyası (`storage/sources.json`) | `draftService` üzerinden `config.sourcesPath` iletilir (ADR-020) |
 
 `onMetrics` nesnesi (normal akış): `{ mode: 'generate', selectedId, source, selectionReason, rssErrorCount, filterStats, candidateRank, attempts, usage: { promptTokens, outputTokens, totalTokens } }`. Yeniden yazmada: `{ mode: 'rewrite', selectedId, source, attempts, usage }`.
 
@@ -80,6 +81,7 @@ import { CATEGORY_EMOJI } from './content/formatter.js';
 | HTTP 5xx, `fetch failed`, `ETIMEDOUT`, `ECONNRESET` | `NETWORK` | evet | ⚠️ Geçici bir bağlantı sorunu oluştu. |
 | `BusyError` | `BUSY` | evet | Şu an başka bir taslak hazırlanıyor, birazdan tekrar deneyin. |
 | `HardTimeoutError` | `TIMEOUT` | hayır | ⚠️ Taslak 3 dakikada hazırlanamadı. Hazır olursa ayrıca gönderilecek. |
+| `RateLimitError` | `RATE_LIMITED` | hayır | Cooldown: `⏳ Çok sık istek yapıldı. Lütfen X saniye sonra tekrar deneyin.` · Günlük limit: `⚠️ Bugünkü manuel taslak limitine (N/N) ulaşıldı. Yarın veya sabah 09:00'da tekrar deneyebilirsiniz.` |
 | diğer | `UNKNOWN` | hayır | ⚠️ Taslak üretilemedi. Ayrıntılar loglarda. |
 
 Eşleşme, hem mesajın hem de desenlerin küçük harfe çevrilmiş halinde alt dize araması ile yapılır; `QUOTA`/`NETWORK` için `err.status` (429, 500–599) ve `err.cause?.code` de kontrol edilir. A mesajlarını değiştirirse bu tablo ve `errors.test.js` güncellenir.
@@ -96,13 +98,21 @@ Eşleşme, hem mesajın hem de desenlerin küçük harfe çevrilmiş halinde alt
 
 | Buton | Tür | Davranış |
 |---|---|---|
-| WhatsApp'ta paylaş | URL butonu | `https://wa.me/?text=<encodeURIComponent(draft.text)>` |
+| WhatsApp'ta paylaş | URL butonu | `https://api.whatsapp.com/send?text=<encodeURIComponent(draft.text)>` (ADR-018) |
 | Yeniden yaz | callback | `generateDraft({ sameItemId })` → mesaj yerinde güncellenir |
 | Başka haber | callback | `generateDraft({ excludeIds })` → mesaj yerinde güncellenir |
 | Paylaşıldı | callback | Mesajın altına "✅ X tarafından WhatsApp'a paylaşıldı" eklenir, butonlar kaldırılır, aynı taslak ikinci kez paylaşılamaz |
 
-- Komutlar: `/taslak` (hemen yeni taslak), `/kaynaklar` (etkin kaynak listesi), `/durum` (son çalışma zamanı, sonucu, son hata), `/id` (sohbet ID'sini gösterir; yalnızca `TELEGRAM_CHAT_ID` boşsa ya da `NODE_ENV !== 'production'` iken çalışır).
-- Yetki: Komutlar ve callback'ler yalnızca `TELEGRAM_CHAT_ID` grubundan kabul edilir, başka yerden gelenler sessizce yok sayılır.
+- Komutlar:
+  - `/taslak` (hemen yeni taslak; manuel hız sınırlamasına tabi — ADR-019)
+  - `/kaynaklar` (aktif `storage/sources.json` listesi)
+  - `/kaynak_ekle <kategori> <url> <Kaynak Adı>` (yalnızca grup yöneticisi, anonim grup yöneticisi veya `TELEGRAM_ADMIN_IDS`; canlı RSS doğrulamalı — ADR-020)
+  - `/kaynak_sil <Kaynak Adı veya URL>` (yalnızca grup yöneticisi, anonim grup yöneticisi veya `TELEGRAM_ADMIN_IDS`; en az 1 kaynak kalmalı — ADR-020)
+  - `/kaynak_test` (tüm aktif kaynakları canlı test eder; LLM çağırmadığı için gruptaki herkese açık, eşzamanlı kilitli — ADR-020)
+  - `/durum` (son çalışma zamanı, sonucu, son hata ve `dailyManualLimit > 0` iken `Bugünkü manuel kullanım: X / Y`)
+  - `/id` (sohbet ID'sini gösterir; yalnızca `TELEGRAM_CHAT_ID` boşsa ya da `NODE_ENV !== 'production'` iken çalışır)
+- Yetki: Komutlar ve callback'ler yalnızca `TELEGRAM_CHAT_ID` grubundan kabul edilir, başka yerden gelenler sessizce yok sayılır. Kaynak değiştirme komutları (`/kaynak_ekle`, `/kaynak_sil`) ek olarak `isGroupAdmin` kontrolünden geçer; Telegram API hatasında fail-closed (`false`) davranır.
+- Hız sınırlama (ADR-019): `trigger ∈ {command, button}` için `manualCooldownMs` (varsayılan 30 sn) ve `dailyManualLimit` (varsayılan 15/gün). `cron` ve `startup` muaftır; `BUSY` ve `RATE_LIMITED` hataları sayılmaz.
 - Sertleştirme: Bot gruba eklendikten sonra BotFather'da **Allow Groups** kapatılır, böylece başkaları botu kendi gruplarına ekleyemez.
 - Günde bir haber: Bir taslak "Paylaşıldı" olunca aynı günün diğer bekleyen taslakları kapanır (ADR-014).
 
@@ -126,7 +136,7 @@ Eşleşme, hem mesajın hem de desenlerin küçük harfe çevrilmiş halinde alt
 ## 4. Kabul kriterleri (B'yi ilgilendirenler)
 
 ### Telegram ve kanallar
-- [ ] "WhatsApp'ta paylaş" telefonda WhatsApp'ı mesaj hazır yazılmış halde açıyor; emoji ve satır sonları bozulmuyor.
+- [ ] "WhatsApp'ta paylaş" telefonda ve Windows WhatsApp Desktop'ta mesaj hazır yazılmış halde açılıyor; emoji ve satır sonları bozulmuyor (`api.whatsapp.com/send`).
 - [ ] Yeniden yaz, Başka haber ve Paylaşıldı butonları çalışıyor.
 - [ ] Yetkili grubun dışından gelen buton tıklamaları ve komutlar işlem yapmıyor.
 - [ ] `/taslak` 60 saniye içinde yeni bir taslak üretiyor.

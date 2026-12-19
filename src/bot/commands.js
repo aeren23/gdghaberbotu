@@ -4,8 +4,12 @@ import { classifyError } from '../services/errors.js';
 import { log } from '../services/logger.js';
 import { escapeHtml } from '../services/render.js';
 import { getLocalDay, getLocalTime } from '../services/time.js';
+import { isGroupAdmin } from './auth.js';
 
 const DEFAULT_TIME_ZONE = 'Europe/Istanbul';
+const MAX_TELEGRAM_MESSAGE_LENGTH = 4000;
+const KAYNAK_EKLE_CMD_RE = /^\/kaynak_ekle(?:@\w+)?(?:\s+|$)/i;
+const KAYNAK_SIL_CMD_RE = /^\/kaynak_sil(?:@\w+)?(?:\s+|$)/i;
 const CATEGORY_ORDER = ['ai', 'dev', 'gaming', 'career'];
 const CATEGORY_LABELS = {
   ai: 'Yapay Zekâ',
@@ -59,15 +63,17 @@ function sanitizeShortError(errorText, maxLength = 160) {
 }
 
 /**
- * Telegram komut işleyicilerini (`/id`, `/taslak`, `/durum`, `/kaynaklar`) oluşturur.
- * Yetki kontrolü `createAuthMiddleware` tarafından tek merkezde yapılır.
+ * Telegram komut işleyicilerini (`/id`, `/taslak`, `/durum`, `/kaynaklar`, `/kaynak_ekle`, `/kaynak_sil`, `/kaynak_test`) oluşturur.
+ * Sohbet yetki kontrolü `createAuthMiddleware` tarafından tek merkezde yapılır; yönetici komutları `checkAdmin` kullanır.
  *
  * @param {{
- *   config?: { telegramChatId?: string, timezone?: string },
+ *   config?: { telegramChatId?: string, telegramAdminIds?: string[], timezone?: string, dailyManualLimit?: number },
  *   draftService?: ReturnType<typeof import('../services/draftService.js').createDraftService>,
  *   telegramChannel?: ReturnType<typeof import('../channels/telegramChannel.js').createTelegramChannel>,
  *   storage?: import('../services/botStorage.js').BotStorage,
  *   scheduler?: { getNextRun: () => Date | null } | null,
+ *   sourcesService?: ReturnType<typeof import('../services/sourcesService.js').createSourcesService>,
+ *   checkAdmin?: typeof isGroupAdmin,
  *   loadSourcesFn?: typeof loadSources,
  *   timezone?: string,
  *   clock?: () => Date,
@@ -80,12 +86,55 @@ export function createCommandHandlers({
   telegramChannel,
   storage,
   scheduler,
+  sourcesService,
+  checkAdmin = isGroupAdmin,
   loadSourcesFn = loadSources,
   timezone,
   clock = () => new Date(),
   logger = log,
 }) {
   const effectiveTimezone = timezone || config?.timezone || DEFAULT_TIME_ZONE;
+  let testingSources = false;
+
+  /**
+   * Yer tutucu mesaj gönderir (`telegramChannel.sendRaw` varsa onu, yoksa `ctx.reply` kullanır).
+   * @param {import('grammy').Context} ctx
+   * @param {string} text
+   */
+  async function sendPlaceholder(ctx, text) {
+    if (telegramChannel?.sendRaw) {
+      return telegramChannel.sendRaw(text);
+    }
+    return ctx.reply(text, { link_preview_options: { is_disabled: true } });
+  }
+
+  /**
+   * Yer tutucu mesajı HTML ile günceller; düzenleme arayüzü yoksa yanıt gönderir.
+   * @param {import('grammy').Context} ctx
+   * @param {any} placeholder
+   * @param {string} html
+   */
+  async function updatePlaceholderHtml(ctx, placeholder, html) {
+    const targetChatId = String(
+      placeholder?.chat?.id ?? ctx.chat?.id ?? config?.telegramChatId ?? '',
+    );
+    const messageId = placeholder?.message_id;
+    if (telegramChannel?.editMessage && targetChatId && messageId !== undefined) {
+      await telegramChannel.editMessage(targetChatId, messageId, html);
+      return;
+    }
+    if (ctx.api?.editMessageText && targetChatId && messageId !== undefined) {
+      await ctx.api.editMessageText(targetChatId, messageId, html, {
+        parse_mode: 'HTML',
+        link_preview_options: { is_disabled: true },
+      });
+      return;
+    }
+    await ctx.reply(html, {
+      parse_mode: 'HTML',
+      link_preview_options: { is_disabled: true },
+    });
+  }
   /**
    * Sohbet ID'sini HTML biçiminde yanıtlar.
    * @param {import('grammy').Context} ctx
@@ -188,15 +237,26 @@ export function createCommandHandlers({
     const last = storage.lastRun();
     const nextRun = scheduler?.getNextRun?.() ?? null;
     const nextRunText = nextRun ? formatLocalDateTime(nextRun, effectiveTimezone) : 'Planlanmadı';
-    const currentTimeText = formatLocalDateTime(clock(), effectiveTimezone);
+    const now = clock();
+    const currentTimeText = formatLocalDateTime(now, effectiveTimezone);
+    const manualUsageText =
+      config?.dailyManualLimit > 0 && typeof storage.countManualRunsForDay === 'function'
+        ? `Bugünkü manuel kullanım: ${storage.countManualRunsForDay(
+            getLocalDay(now, effectiveTimezone),
+            effectiveTimezone,
+          )} / ${config.dailyManualLimit}`
+        : null;
 
     if (!last) {
-      const html = [
+      const lines = [
         'ℹ️ Henüz bir çalışma kaydı yok.',
         `<b>Sonraki planlı çalışma:</b> ${escapeHtml(nextRunText)}`,
-        `<i>Yerel saat (${escapeHtml(effectiveTimezone)}): ${escapeHtml(currentTimeText)}</i>`,
-      ].join('\n');
-      await ctx.reply(html, {
+      ];
+      if (manualUsageText) {
+        lines.push(escapeHtml(manualUsageText));
+      }
+      lines.push(`<i>Yerel saat (${escapeHtml(effectiveTimezone)}): ${escapeHtml(currentTimeText)}</i>`);
+      await ctx.reply(lines.join('\n'), {
         parse_mode: 'HTML',
         link_preview_options: { is_disabled: true },
       });
@@ -228,6 +288,9 @@ export function createCommandHandlers({
       lines.push(`• <b>Son hata:</b> ${escapeHtml(shortError)}`);
     }
 
+    if (manualUsageText) {
+      lines.push(`• ${escapeHtml(manualUsageText)}`);
+    }
     lines.push(`• <b>Sonraki planlı çalışma:</b> ${escapeHtml(nextRunText)}`);
     lines.push(`<i>Yerel saat (${escapeHtml(effectiveTimezone)}): ${escapeHtml(currentTimeText)}</i>`);
 
@@ -244,7 +307,7 @@ export function createCommandHandlers({
   async function handleKaynaklar(ctx) {
     let sources;
     try {
-      sources = await loadSourcesFn();
+      sources = sourcesService ? await sourcesService.list() : await loadSourcesFn();
     } catch (err) {
       logger.error('kaynaklar_command_failed', { error: err });
       await ctx.reply('⚠️ Kaynak listesi şu an okunamadı. Ayrıntılar loglarda.', {
@@ -293,5 +356,223 @@ export function createCommandHandlers({
     });
   }
 
-  return { handleId, handleTaslak, handleDurum, handleKaynaklar };
+  /**
+   * Yeni RSS kaynağını doğrular ve ekler (yalnızca grup yöneticileri veya `TELEGRAM_ADMIN_IDS`).
+   * @param {import('grammy').Context} ctx
+   */
+  async function handleKaynakEkle(ctx) {
+    if (!(await checkAdmin(ctx, config))) {
+      await ctx.reply('⛔ Bu komut yalnızca grup yöneticilerine açıktır.', {
+        link_preview_options: { is_disabled: true },
+      });
+      return;
+    }
+    if (!sourcesService) {
+      logger.error('kaynak_ekle_unconfigured', {});
+      return;
+    }
+
+    const rawText = typeof ctx.message?.text === 'string' ? ctx.message.text : '';
+    const argsText = rawText.replace(KAYNAK_EKLE_CMD_RE, '').trim();
+    const match = argsText.match(/^(\S+)\s+(\S+)\s+([\s\S]+)$/);
+    if (!match) {
+      await ctx.reply(
+        [
+          'Kullanım: <code>/kaynak_ekle &lt;kategori&gt; &lt;url&gt; &lt;Kaynak Adı&gt;</code>',
+          'Örnek: <code>/kaynak_ekle dev https://example.com/rss.xml Örnek Blog</code>',
+          'Geçerli kategoriler: <code>ai</code>, <code>dev</code>, <code>gaming</code>, <code>career</code>',
+        ].join('\n'),
+        {
+          parse_mode: 'HTML',
+          link_preview_options: { is_disabled: true },
+        },
+      );
+      return;
+    }
+
+    const category = match[1];
+    const url = match[2];
+    const name = match[3].trim();
+
+    let placeholder;
+    try {
+      placeholder = await sendPlaceholder(ctx, '⏳ Kaynak doğrulanıyor…');
+    } catch (err) {
+      logger.error('kaynak_ekle_placeholder_failed', { error: err });
+      return;
+    }
+
+    let result;
+    try {
+      result = await sourcesService.add({ category, url, name });
+    } catch (err) {
+      logger.warn('kaynak_ekle_failed', { category, url, name, error: err });
+      const message = sanitizeShortError(err instanceof Error ? err.message : String(err), 240);
+      try {
+        await updatePlaceholderHtml(
+          ctx,
+          placeholder,
+          `⚠️ ${escapeHtml(message || 'Kaynak eklenemedi.')}`,
+        );
+      } catch (editErr) {
+        logger.error('kaynak_ekle_error_edit_failed', { error: editErr });
+      }
+      return;
+    }
+
+    const successHtml = `✅ Kaynak eklendi: <b>${escapeHtml(result.source.name)}</b> (${escapeHtml(result.source.category)}, ${result.itemCount} haber bulundu, toplam ${result.total} kaynak)`;
+    try {
+      await updatePlaceholderHtml(ctx, placeholder, successHtml);
+    } catch (err) {
+      logger.error('kaynak_ekle_edit_failed', { error: err });
+    }
+  }
+
+  /**
+   * RSS kaynağını ad veya URL ile siler (yalnızca grup yöneticileri veya `TELEGRAM_ADMIN_IDS`).
+   * @param {import('grammy').Context} ctx
+   */
+  async function handleKaynakSil(ctx) {
+    if (!(await checkAdmin(ctx, config))) {
+      await ctx.reply('⛔ Bu komut yalnızca grup yöneticilerine açıktır.', {
+        link_preview_options: { is_disabled: true },
+      });
+      return;
+    }
+    if (!sourcesService) {
+      logger.error('kaynak_sil_unconfigured', {});
+      return;
+    }
+
+    const rawText = typeof ctx.message?.text === 'string' ? ctx.message.text : '';
+    const identifier = rawText.replace(KAYNAK_SIL_CMD_RE, '').trim();
+    if (!identifier) {
+      await ctx.reply('Kullanım: <code>/kaynak_sil &lt;Kaynak Adı veya URL&gt;</code>', {
+        parse_mode: 'HTML',
+        link_preview_options: { is_disabled: true },
+      });
+      return;
+    }
+
+    let result;
+    try {
+      result = await sourcesService.remove(identifier);
+    } catch (err) {
+      logger.warn('kaynak_sil_failed', { identifier, error: err });
+      const message = sanitizeShortError(err instanceof Error ? err.message : String(err), 240);
+      await ctx.reply(`⚠️ ${escapeHtml(message || 'Kaynak silinemedi.')}`, {
+        parse_mode: 'HTML',
+        link_preview_options: { is_disabled: true },
+      });
+      return;
+    }
+
+    await ctx.reply(
+      `🗑️ Kaynak silindi: <b>${escapeHtml(result.removed.name)}</b> (kalan ${result.total} kaynak)`,
+      {
+        parse_mode: 'HTML',
+        link_preview_options: { is_disabled: true },
+      },
+    );
+  }
+
+  /**
+   * Tüm aktif RSS kaynaklarını canlı test eder; gruptaki herkes çalıştırabilir, eşzamanlı kilitlidir.
+   * @param {import('grammy').Context} ctx
+   */
+  async function handleKaynakTest(ctx) {
+    if (!sourcesService) {
+      logger.error('kaynak_test_unconfigured', {});
+      return;
+    }
+    if (testingSources) {
+      await ctx.reply('⏳ Kaynak testi zaten devam ediyor, lütfen bekleyin.', {
+        link_preview_options: { is_disabled: true },
+      });
+      return;
+    }
+
+    testingSources = true;
+    try {
+      let placeholder;
+      try {
+        placeholder = await sendPlaceholder(ctx, '⏳ Kaynaklar test ediliyor…');
+      } catch (err) {
+        logger.error('kaynak_test_placeholder_failed', { error: err });
+        return;
+      }
+
+      let testResult;
+      try {
+        testResult = await sourcesService.testAll();
+      } catch (err) {
+        logger.error('kaynak_test_failed', { error: err });
+        try {
+          await updatePlaceholderHtml(
+            ctx,
+            placeholder,
+            '⚠️ Kaynak testi çalıştırılamadı. Ayrıntılar loglarda.',
+          );
+        } catch (editErr) {
+          logger.error('kaynak_test_error_edit_failed', { error: editErr });
+        }
+        return;
+      }
+
+      const stats = Array.isArray(testResult?.sourceStats) ? testResult.sourceStats : [];
+      if (stats.length === 0) {
+        await updatePlaceholderHtml(ctx, placeholder, 'ℹ️ Test edilecek haber kaynağı bulunamadı.');
+        return;
+      }
+
+      const okStats = stats.filter((s) => s.ok);
+      const failStats = stats.filter((s) => !s.ok);
+      const header = `✅ <b>${okStats.length}/${stats.length} kaynak çalışıyor</b>`;
+      const bodyLines = [
+        ...failStats.map(
+          (s) =>
+            `❌ <b>${escapeHtml(s.name)}</b>: ${escapeHtml(sanitizeShortError(s.error, 100) || 'Hata')}`,
+        ),
+        ...okStats.map((s) => `✅ ${escapeHtml(s.name)} (${s.count} haber)`),
+      ];
+
+      const outputLines = [header, ''];
+      let currentLength = outputLines.join('\n').length;
+      let omitted = 0;
+
+      for (let i = 0; i < bodyLines.length; i += 1) {
+        const line = bodyLines[i];
+        const remainingAfter = bodyLines.length - (i + 1);
+        const reserve = remainingAfter > 0 ? 40 : 0;
+        if (currentLength + 1 + line.length + reserve > MAX_TELEGRAM_MESSAGE_LENGTH) {
+          omitted = bodyLines.length - i;
+          break;
+        }
+        outputLines.push(line);
+        currentLength += 1 + line.length;
+      }
+
+      if (omitted > 0) {
+        outputLines.push(`<i>… ve ${omitted} kaynak daha</i>`);
+      }
+
+      try {
+        await updatePlaceholderHtml(ctx, placeholder, outputLines.join('\n'));
+      } catch (err) {
+        logger.error('kaynak_test_edit_failed', { error: err });
+      }
+    } finally {
+      testingSources = false;
+    }
+  }
+
+  return {
+    handleId,
+    handleTaslak,
+    handleDurum,
+    handleKaynaklar,
+    handleKaynakEkle,
+    handleKaynakSil,
+    handleKaynakTest,
+  };
 }

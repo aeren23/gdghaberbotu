@@ -1,6 +1,6 @@
 # Durum
 
-**Son güncelleme:** 2026-12-19
+**Son güncelleme:** 2026-12-20
 **Çalışma dalı:** `feature/haber-botu-dagitim` (açıldı)
 **Sıradaki faz:** F7 — Uçtan uca deneme ve teslim
 **Akış şeması (Whiteboard):** https://claude.ai/artifact/GJ6yt8EkBAET1asFAvTEsm
@@ -51,6 +51,12 @@
 - chatId yalnızca env'de (ADR-010 güncellendi); yarım kalan çalışmalar açılışta işaretlenir (ADR-015); hata mesajları eşleme tablosundan (ADR-016).
 - F2 ikiye bölündü: F2a (servis, testle) ve F2b (Telegram).
 
+## 2026-12-20 iyileştirmeleri (ADR-018…020)
+
+- **ADR-018 (`8abdcf6`):** WhatsApp paylaşım linki `wa.me` yerine `https://api.whatsapp.com/send?text=...` olarak güncellendi.
+- **ADR-019 (`8abdcf6` + `/durum`):** Manuel taslak üretimi için 30 sn cooldown ve günde 15 limit eklendi (`cron`/`startup` muaf; `BUSY`/`RATE_LIMITED` sayılmaz). `/durum` çıktısına `Bugünkü manuel kullanım: X / Y` satırı eklendi.
+- **ADR-020:** `storage/sources.json` seed modeli (`createSourcesService`, atomik yazım, promise kuyruğu, canlı RSS doğrulama), `isGroupAdmin` (fail-closed + anonim admin + `TELEGRAM_ADMIN_IDS`) ve Telegram komutları (`/kaynak_ekle`, `/kaynak_sil`, `/kaynak_test`) eklendi; `src/index.js` açılışta `ensureInitialized()` çalıştırıyor.
+
 ## Açık sorular
 
 0. **Repo kimin altında ilerleyecek?** — Karar verildi (2026-12-19): (b) Kullanıcının kendi GitHub hesabına fork edilip `feature/haber-botu-dagitim` dalından A'nın `main`'ine PR açılacak.
@@ -64,8 +70,9 @@
 
 - F0: BotFather test botu aç, grubu supergroup yap, `.env` doldur, `/id` ile chat ID al.
 - F2b: Test grubunda `/taslak` çalıştır (gerçek üretim süresini ölçüp `docs/log.md`'ye ekle), yetkisiz sohbetten `/taslak` ve (production'da) `/id` yanıtsız kaldığını doğrula.
-- F3: Test grubunda Yeniden yaz (`rw`), Başka haber (`nx`) ve Paylaşıldı (`ok`) butonlarını dene (ikinci `ok` tıklaması, aynı günün diğer taslağının kapanması). Telefonda en uzun örnek taslakla `wa.me` butonunun hazır metinle açıldığını doğrula.
-- F4: `SCHEDULE_OVERRIDE="*/2 * * * *"` ile 2 dakikada bir taslak geldiğini doğrula. `GEMINI_API_KEY` bilerek bozulunca botun çökmediğini, gruba `NO_API_KEY` mesajı gittiğini, tekrar denenmediğini ve `/durum` komutunun hatayı gösterdiğini kontrol et. 09:00–12:00 arasında yeniden başlatma telafisini (bugünün sabah taslağı yokken üretip, varken atladığını) ve `/kaynaklar` çıktısını canlı dene.
+- F3: Test grubunda Yeniden yaz (`rw`), Başka haber (`nx`) ve Paylaşıldı (`ok`) butonlarını dene (ikinci `ok` tıklaması, aynı günün diğer taslağının kapanması). Hem telefonda hem **Windows WhatsApp Desktop** üzerinde en uzun örnek taslakla `api.whatsapp.com/send` butonunun emoji ve satır sonları bozulmadan açıldığını doğrula (ADR-018).
+- F4: `SCHEDULE_OVERRIDE="*/2 * * * *"` ile 2 dakikada bir taslak geldiğini doğrula. `GEMINI_API_KEY` bilerek bozulunca botun çökmediğini, gruba `NO_API_KEY` mesajı gittiğini, tekrar denenmediğini ve `/durum` komutunun hatayı (ve manuel kullanım satırını `X / Y`) gösterdiğini kontrol et. 09:00–12:00 arasında yeniden başlatma telafisini (bugünün sabah taslağı yokken üretip, varken atladığını) ve `/kaynaklar` çıktısını canlı dene.
+- Kaynak yönetimi ve rate limit: Ardışık `/taslak` denemesinde 30 sn cooldown mesajının geldiğini, normal üyenin `/kaynak_ekle` ve `/kaynak_sil` komutlarında engellendiğini, grup yöneticisinin canlı RSS doğrulamalı kaynak ekleyip silebildiğini ve `/kaynak_test` çıktısının çalıştığını doğrula.
 - F5: Brevo'da doğrulanmış gönderen adresi, `BREVO_API_KEY` ve `config.json` içinde `channels.email: { enabled: true, from, to }` ile `SCHEDULE_OVERRIDE` üzerinden sabah/broadcast taslağının hem Telegram'a hem e-postaya geldiğini; `/taslak` ve buton yenilemelerinin e-postaya gitmediğini (ADR-012); `enabled: false` iken yalnızca Telegram'a gittiğini canlı dene.
 - F6: `.env` doldurulduktan sonra `docker compose up -d --build` ve `docker compose restart` sonrası `/durum` kalıcılık testi. (`docker build -t gdg-haber-botu .` ve imaj içi `better-sqlite3` smoke testi geçti.)
 
@@ -80,5 +87,5 @@
 ## Bilinen riskler
 
 - `generateDraft` en kötü durumda 60 saniyeyi aşabilir → `/taslak` kriteri. ADR-011 ile ara durum gösteriliyor ve sonuç kaybolmuyor; gerçek süreler F2b'de ölçülecek.
-- `wa.me` linki uzun olabilir (emoji ve Türkçe karakterler URL'de çok yer kaplar). F3'te en uzun örnek taslakla telefonda denenecek.
+- `api.whatsapp.com/send` linki uzun olabilir (emoji ve Türkçe karakterler URL'de çok yer kaplar). Windows WhatsApp Desktop ve telefonda en uzun örnek taslakla emoji/satır sonu davranışı canlı olarak doğrulanacak (ADR-018).
 - Gemini ücretsiz katman kotası: örnek üretimi ve buton denemeleri kotayı hızla tüketebilir.

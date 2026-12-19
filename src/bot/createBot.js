@@ -13,6 +13,8 @@ import { createCommandHandlers } from './commands.js';
  *   telegramChannel?: ReturnType<typeof import('../channels/telegramChannel.js').createTelegramChannel>,
  *   storage?: import('../services/botStorage.js').BotStorage,
  *   scheduler?: { getNextRun: () => Date | null } | null,
+ *   sourcesService?: ReturnType<typeof import('../services/sourcesService.js').createSourcesService>,
+ *   checkAdmin?: typeof import('./auth.js').isGroupAdmin,
  *   loadSourcesFn?: typeof import('../content/rssCollector.js').loadSources
  * }} deps
  */
@@ -23,6 +25,8 @@ export function createBot({
   telegramChannel,
   storage,
   scheduler,
+  sourcesService,
+  checkAdmin,
   loadSourcesFn,
 }) {
   const bot = new Bot(config.telegramBotToken);
@@ -36,6 +40,8 @@ export function createBot({
     telegramChannel,
     storage,
     scheduler,
+    sourcesService,
+    checkAdmin,
     loadSourcesFn,
     timezone: config.timezone,
     logger,
@@ -51,6 +57,12 @@ export function createBot({
   }
 
   bot.command('kaynaklar', handlers.handleKaynaklar);
+
+  if (sourcesService) {
+    bot.command('kaynak_ekle', handlers.handleKaynakEkle);
+    bot.command('kaynak_sil', handlers.handleKaynakSil);
+    bot.command('kaynak_test', handlers.handleKaynakTest);
+  }
 
   if (storage && draftService && telegramChannel) {
     bot.callbackQuery(

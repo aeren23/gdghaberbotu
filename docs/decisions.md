@@ -107,7 +107,7 @@ Biçim: Bağlam → Karar → Gerekçe → Sonuç. Yeni karar en alta eklenir. K
 ---
 
 ## ADR-009 — Kalıcı volume `/app/storage`, `/app/data` değil
-**Durum:** Kabul · 2026-12-18
+**Durum:** Kısmen yerine geçti: ADR-020 · 2026-12-18
 
 **Bağlam:** A'nın varsayılan veritabanı yolu `data/haber-botu.sqlite`. Ama `data/` klasöründe repoda takip edilen `sources.json` da var. Volume `/app/data` klasörüne bağlanırsa imajdaki `sources.json` ya gizlenir ya da volume'daki eski kopya kalır. Kaynak listesi güncellemesi sessizce devreye girmez.
 
@@ -214,3 +214,53 @@ Biçim: Bağlam → Karar → Gerekçe → Sonuç. Yeni karar en alta eklenir. K
 **Gerekçe:** A'nın alanına (`src/content/`) dokunmadan benzerlik elemesini korumak ve mevcut `seen_items` kaydını bozmamak.
 
 **Sonuç:** Paylaşım bilgisi yalnızca B'nin `drafts` tablosunda (`status='shared'`, `shared_by`, `updated_at`) tutulur. Hata Kişi A'ya `docs/state.md` üzerinden bildirilir.
+
+---
+
+## ADR-018 — WhatsApp paylaşım bağlantısında `api.whatsapp.com/send` kullanımı
+**Durum:** Kabul · 2026-12-20
+
+**Bağlam:** `https://wa.me/?text=...` kısa bağlantısı yönlendirme sırasında bazı istemcilerde (özellikle Windows WhatsApp Desktop testinde gözlemlenebilen durumlarda) UTF-8 emoji karakterlerinin bozulmasına neden olabiliyor.
+
+**Karar:** `buildWhatsAppLink(text)` (`src/services/render.js`) `wa.me` yerine doğrudan `https://api.whatsapp.com/send?text=<encodeURIComponent(text)>` bağlantısı üretir.
+
+**Gerekçe:** Ara yönlendirme olmadan URL-encode edilmiş metin doğrudan hedef uç noktaya aktarılır; emoji ve satır sonları daha tutarlı korunur.
+
+**Sonuç:** Inline klavye ve render testleri güncellendi. Windows WhatsApp Desktop üzerinde emoji davranışı canlı testte ayrıca doğrulanacaktır.
+
+---
+
+## ADR-019 — Manuel taslak üretimi için hız sınırlama (rate limiting)
+**Durum:** Kabul · 2026-12-20
+
+**Bağlam:** Gruptaki kullanıcıların art arda `/taslak` göndermesi veya *Yeniden yaz* / *Başka haber* butonlarına basması Gemini ücretsiz katman kotasını hızla tüketebilir.
+
+**Karar:**
+- `config.json` içine `manualCooldownMs` (varsayılan `30000`, 30 sn) ve `dailyManualLimit` (varsayılan `15`, yerel güne göre) eklendi.
+- Sınırlar yalnızca `trigger ∈ {command, button}` için uygulanır; zamanlanmış `cron` ve açılış telafisi (`startup`) muaftır.
+- `BUSY` ve `RATE_LIMITED` hataları günlük sayıma ve cooldown referansına (`countManualRunsForDay`, `lastManualRun`) dahil edilmez.
+- Aşımda `RateLimitError` fırlatılır ve `classifyError` tarafından `RATE_LIMITED` (`transient: false`) olarak kullanıcıya net Türkçe mesajla döndürülür.
+- `dailyManualLimit > 0` ise `/durum` çıktısında `Bugünkü manuel kullanım: X / Y` satırı gösterilir.
+
+**Gerekçe:** Kota koruması sağlanırken sabah taslağı akışı etkilenmez; bellek içi `lastManualAtMs` ile SQLite `lastManualRun` birlikte kullanılarak yeniden başlatma sonrası da cooldown korunur.
+
+**Sonuç:** `draftService`, `botStorage`, `errors`, `config` ve `/durum` güncellendi.
+
+---
+
+## ADR-020 — `storage/sources.json` seed modeli, Telegram kaynak yönetimi ve admin yetki kontrolü
+**Durum:** Kabul · 2026-12-20 (ADR-009'un kaynak güncelleme akışının yerine; `/app/storage` volume kararı korunur)
+
+**Bağlam:** ADR-009 kapsamında `data/sources.json` imajdan okunduğu için her kaynak ekleme veya silme işleminde Docker imajının yeniden derlenmesi (`docker compose up -d --build`) gerekiyordu. Ekip kaynak yönetimini Telegram üzerinden güvenli biçimde yapmak istiyor.
+
+**Karar:**
+- `data/sources.json` ilk açılış seed dosyası olarak repoda kalır. Çalışma anındaki kaynak dosyası `SOURCES_PATH` ortam değişkeninden okunur (varsayılan: `DB_PATH` klasöründeki `sources.json`, Docker'da `/app/storage/sources.json`).
+- `createSourcesService` (`src/services/sourcesService.js`) açılışta `ensureInitialized()` ile dosya yoksa seed'den kopyalar; var olan dosyayı hiçbir zaman ezmez.
+- Yazma işlemleri (`add`, `remove`) promise kuyruğunda sırayla ve aynı dizinde geçici dosya (`${sourcesPath}.${pid}.${ts}.tmp`) → `rename` atomik yazımıyla gerçekleştirilir.
+- `add`: kategori (`ai`, `dev`, `gaming`, `career`), `http:`/`https:` URL, ad (`1–80` karakter), yinelenen ad/normalize URL ve canlı RSS (`fetchSourceFeed`) doğrulaması yapar; doğrulama başarısızsa kaydetmez.
+- `remove`: ad (büyük/küçük harf duyarsız) veya normalize URL ile siler; listede en az 1 kaynak kalmasını zorunlu kılar.
+- Yetki: `/kaynak_ekle` ve `/kaynak_sil` yalnızca grup yöneticilerine (`creator`/`administrator`), anonim grup yöneticisine (`GroupAnonymousBot` ve `senderChat.id === chat.id`) veya `TELEGRAM_ADMIN_IDS` listesindeki kullanıcılara açıktır (`isGroupAdmin`, API hatasında fail-closed `false`). `/kaynak_test` LLM çağırmadığı için gruptaki herkese açıktır ve eşzamanlı boolean kilitle korunur.
+
+**Gerekçe:** Rebuild gerekmeden dinamik kaynak yönetimi sağlanır, kalıcı volume (`/app/storage`) yapısı korunur ve `src/content/` klasörüne dokunulmaz (`draftService` `config.sourcesPath` iletir).
+
+**Sonuç:** Yeni komutlar (`/kaynak_ekle`, `/kaynak_sil`, `/kaynak_test`), yeni `.env` değişkenleri (`TELEGRAM_ADMIN_IDS`, `SOURCES_PATH`) ve birim testleri eklendi.

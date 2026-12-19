@@ -5,6 +5,7 @@ import { log } from './services/logger.js';
 import { createBotStorage } from './services/botStorage.js';
 import { createDraftService } from './services/draftService.js';
 import { createNotifier } from './services/notifier.js';
+import { createSourcesService } from './services/sourcesService.js';
 import { createChannels } from './channels/index.js';
 import { createEmailChannel } from './channels/emailChannel.js';
 import { createTelegramChannel } from './channels/telegramChannel.js';
@@ -32,6 +33,12 @@ async function main() {
   // Kişi A'nın generateDraft fonksiyonu da aynı SQLite dosyasını kullansın.
   process.env.DB_PATH = config.dbPath;
   fs.mkdirSync(path.dirname(config.dbPath), { recursive: true });
+
+  const sourcesService = createSourcesService({
+    sourcesPath: config.sourcesPath,
+    logger: log,
+  });
+  await sourcesService.ensureInitialized();
 
   for (const warning of config.warnings) {
     log.warn('config_warning', { message: warning });
@@ -103,7 +110,15 @@ async function main() {
     scheduler.start();
   }
 
-  bot = createBot({ config, logger: log, draftService, telegramChannel, storage, scheduler });
+  bot = createBot({
+    config,
+    logger: log,
+    draftService,
+    telegramChannel,
+    storage,
+    scheduler,
+    sourcesService,
+  });
 
   let shuttingDown = false;
   const shutdown = async (signal) => {

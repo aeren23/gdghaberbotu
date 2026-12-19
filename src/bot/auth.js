@@ -28,3 +28,48 @@ export function createAuthMiddleware(config) {
     }
   };
 }
+
+/**
+ * Komutu gönderen kullanıcının grup yöneticisi (veya yapılandırılmış ek yönetici) olup olmadığını kontrol eder.
+ * API hatası veya eksik bilgi durumunda fail-closed (`false`) döner (ADR-020).
+ *
+ * @param {import('grammy').Context} ctx
+ * @param {{ telegramAdminIds?: string[] }} [config]
+ * @returns {Promise<boolean>}
+ */
+export async function isGroupAdmin(ctx, config) {
+  const userId = ctx?.from?.id;
+  if (
+    userId !== undefined &&
+    Array.isArray(config?.telegramAdminIds) &&
+    config.telegramAdminIds.includes(String(userId))
+  ) {
+    return true;
+  }
+
+  // Anonim grup yöneticisi (GroupAnonymousBot, senderChat.id === chat.id)
+  if (
+    ctx?.from?.username === 'GroupAnonymousBot' &&
+    ctx?.senderChat?.id !== undefined &&
+    String(ctx.senderChat.id) === String(ctx?.chat?.id)
+  ) {
+    return true;
+  }
+
+  if (!ctx?.chat?.id || userId === undefined) {
+    return false;
+  }
+
+  try {
+    const member =
+      typeof ctx.getChatMember === 'function'
+        ? await ctx.getChatMember(userId)
+        : ctx.api?.getChatMember
+          ? await ctx.api.getChatMember(ctx.chat.id, userId)
+          : null;
+    const status = member?.status;
+    return status === 'creator' || status === 'administrator';
+  } catch {
+    return false;
+  }
+}
