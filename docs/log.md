@@ -165,3 +165,23 @@ Yalnızca sona ekle. Biçim: `## YYYY-MM-DD — kısa başlık`, altında ne yap
 - `SCHEDULE_OVERRIDE`, `NO_API_KEY` hata akışı ve 09:00–12:00 telafi denemesi kullanıcı tarafından test grubunda yapılacak.
 
 **Sıradaki:** F5.
+
+---
+
+## 2026-12-19 — F5 Brevo e-posta kanalı
+
+**Ne yapıldı**
+- `src/channels/emailChannel.js`: Ek paket eklemeden Brevo HTTP API (`fetch`) kullanan `createEmailChannel({ apiKey, from, to, senderName = 'GDG Haber Botu', fetchFn = fetch, logger = log })` eklendi.
+  - `renderEmail(draft)` çıktısını (`{ subject, text, html }`) kullanarak `POST https://api.brevo.com/v3/smtp/email` isteğini `api-key`, `content-type: application/json`, `accept: application/json` başlıkları, `{ sender: { email: from, name: senderName }, to: to.map((email) => ({ email })), subject, textContent: text, htmlContent: html }` gövdesi ve `AbortSignal.timeout(15000)` ile gönderir.
+  - 2xx dışı yanıtlarda `res.text()` güvenli şekilde okunup `apiKey` ve benzeri gizli bilgi kalıplarından temizlenir (`[REDACTED]`), tek satırda kısaltılır (`≤ 200` karakter), `err.status` atanır, `email_send_failed` loglanır ve `Brevo API hatası (<status>)...` hatası fırlatılır.
+  - 2xx yanıtlarda JSON gövdesindeki `messageId` (varsa) `email_sent` olarak loglanır ve döndürülür; boş/JSON olmayan 2xx yanıtları (ör. 204) `null` ile başarılı kabul edilir.
+- `src/index.js`: `config.channels.email.enabled` `true` iken `createEmailChannel({ apiKey: config.brevoApiKey, from: config.channels.email.from, to: config.channels.email.to, logger: log })`, `false` iken `null` olarak `createChannels` içine bağlandı.
+- ADR-012 doğrulaması: `channels` (`broadcast`) yalnızca `src/scheduler.js` (`cron`/`startup`) içinde çağrılıyor; `/taslak` (`src/bot/commands.js`), inline butonlar (`src/bot/callbacks.js`), `onLate` ve `notifier` (`src/index.js`) yalnızca `telegramChannel` kullanıyor.
+- `tests/emailChannel.test.js`: 8 yeni birim/entegrasyon testi eklendi (istek URL/method/başlık/gövde/signal doğrulaması, özel `senderName` ve `204` yanıtı, `401` ve `503` yanıtlarında gövde kısaltma + `api-key` sızdırmama, `res.text()` hatası, `createChannels` ile `broadcast` vs `telegramOnly` vs `email: null` ve Brevo 500 sırasında Telegram'ın etkilenmemesi). `npm test` → 106/106 geçti.
+
+**Dikkat**
+- `src/content/` klasörüne dokunulmadı; yeni npm paketi eklenmedi (`nodemailer` yok).
+- `api-key` hata mesajlarına veya loglara hiçbir koşulda yazılmıyor.
+- Canlı Brevo gönderim testi doğrulanmış gönderen adresi ve `BREVO_API_KEY` ile kullanıcı tarafından yapılacak.
+
+**Sıradaki:** F6.

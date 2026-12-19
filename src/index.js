@@ -6,6 +6,7 @@ import { createBotStorage } from './services/botStorage.js';
 import { createDraftService } from './services/draftService.js';
 import { createNotifier } from './services/notifier.js';
 import { createChannels } from './channels/index.js';
+import { createEmailChannel } from './channels/emailChannel.js';
 import { createTelegramChannel } from './channels/telegramChannel.js';
 import { createBot } from './bot/createBot.js';
 import { createScheduler } from './scheduler.js';
@@ -69,7 +70,16 @@ async function main() {
     },
   });
 
-  const channels = createChannels({ telegram: telegramChannel, logger: log });
+  const emailChannel = config.channels.email.enabled
+    ? createEmailChannel({
+        apiKey: config.brevoApiKey,
+        from: config.channels.email.from,
+        to: config.channels.email.to,
+        logger: log,
+      })
+    : null;
+
+  const channels = createChannels({ telegram: telegramChannel, email: emailChannel, logger: log });
   const notifier = createNotifier({
     sendMessage: (text) => telegramChannel.sendRaw(text),
     logger: log,
