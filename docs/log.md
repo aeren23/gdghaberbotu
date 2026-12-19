@@ -203,3 +203,14 @@ Yalnızca sona ekle. Biçim: `## YYYY-MM-DD — kısa başlık`, altında ne yap
 - `compose.yaml` içinde `environment` bloğu `.env` içindeki yerel `DB_PATH` ve `NODE_ENV` değerlerini ezer.
 
 **Sıradaki:** F7 (Docker build/compose doğrulaması sonrasında).
+
+---
+
+## 2026-12-19 — Docker build ve son kod incelemesi
+
+**Ne yapıldı**
+- `docker build -t gdg-haber-botu .` (`node:24-bookworm-slim`, tek aşamalı) başarıyla tamamlandı.
+- İmaj içinde `better-sqlite3` smoke testi çalıştırıldı: `sqlite_ok { n: 1 }`. (npm 11 `allowScripts` uyarısı verdi ancak native modül çalıştı.)
+- Tüm B kodu (`main...HEAD`) spec, architecture ve ADR-003/006/010–017'ye karşı incelendi. Kritik hata, güvenlik açığı veya sert ADR ihlali bulunmadı.
+
+**Sıradaki:** Kullanıcının canlı testleri (F0, F2b–F5), `docker compose up -d --build`, fork ve PR açma (F7).

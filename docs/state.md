@@ -33,7 +33,7 @@
 | F3 Callback'ler | 🟡 Kod ve testler tamam; canlı buton ve wa.me testi kullanıcıda |
 | F4 Zamanlama, /durum, hata bildirimi | 🟡 Kod ve testler tamam; SCHEDULE_OVERRIDE ve hata testi kullanıcıda |
 | F5 E-posta kanalı | 🟡 Kod ve testler tamam; canlı Brevo testi kullanıcıda |
-| F6 Docker, compose, README | 🟡 Dosyalar hazır; docker build ve compose doğrulaması bekliyor |
+| F6 Docker, compose, README | 🟡 `docker build` ve `better-sqlite3` smoke testi geçti; `compose up` doğrulaması kullanıcıda |
 | F7 Uçtan uca deneme ve teslim | ⬜ |
 
 ## Hazır olanlar / kararlaşanlar
@@ -67,6 +67,7 @@
 - F3: Test grubunda Yeniden yaz (`rw`), Başka haber (`nx`) ve Paylaşıldı (`ok`) butonlarını dene (ikinci `ok` tıklaması, aynı günün diğer taslağının kapanması). Telefonda en uzun örnek taslakla `wa.me` butonunun hazır metinle açıldığını doğrula.
 - F4: `SCHEDULE_OVERRIDE="*/2 * * * *"` ile 2 dakikada bir taslak geldiğini doğrula. `GEMINI_API_KEY` bilerek bozulunca botun çökmediğini, gruba `NO_API_KEY` mesajı gittiğini, tekrar denenmediğini ve `/durum` komutunun hatayı gösterdiğini kontrol et. 09:00–12:00 arasında yeniden başlatma telafisini (bugünün sabah taslağı yokken üretip, varken atladığını) ve `/kaynaklar` çıktısını canlı dene.
 - F5: Brevo'da doğrulanmış gönderen adresi, `BREVO_API_KEY` ve `config.json` içinde `channels.email: { enabled: true, from, to }` ile `SCHEDULE_OVERRIDE` üzerinden sabah/broadcast taslağının hem Telegram'a hem e-postaya geldiğini; `/taslak` ve buton yenilemelerinin e-postaya gitmediğini (ADR-012); `enabled: false` iken yalnızca Telegram'a gittiğini canlı dene.
+- F6: `.env` doldurulduktan sonra `docker compose up -d --build` ve `docker compose restart` sonrası `/durum` kalıcılık testi. (`docker build -t gdg-haber-botu .` ve imaj içi `better-sqlite3` smoke testi geçti.)
 
 ## Kişi A'ya sorular / notlar
 
