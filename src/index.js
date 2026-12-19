@@ -2,6 +2,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { loadConfig } from './config/index.js';
 import { log } from './services/logger.js';
+import { createBotStorage } from './services/botStorage.js';
+import { createDraftService } from './services/draftService.js';
+import { createNotifier } from './services/notifier.js';
+import { createChannels } from './channels/index.js';
+import { createTelegramChannel } from './channels/telegramChannel.js';
 import { createBot } from './bot/createBot.js';
 
 async function main() {
@@ -27,7 +32,46 @@ async function main() {
     });
   }
 
-  const bot = createBot({ config, logger: log });
+  const storage = createBotStorage(config.dbPath, { timeZone: config.timezone });
+
+  /** @type {import('grammy').Bot} */
+  let bot;
+  const botApi = {
+    sendMessage: (...args) => bot.api.sendMessage(...args),
+    editMessageText: (...args) => bot.api.editMessageText(...args),
+  };
+
+  const telegramChannel = createTelegramChannel({
+    api: botApi,
+    chatId: config.telegramChatId,
+    storage,
+    timezone: config.timezone,
+    logger: log,
+  });
+
+  const draftService = createDraftService({
+    storage,
+    config,
+    logger: log,
+    onLate: async ({ draft, key }) => {
+      if (!config.telegramChatId) return;
+      await telegramChannel.send(draft, { key, late: true });
+    },
+  });
+
+  // F4 zamanlayıcı ve hata bildirimi kancalarında bağlanacak.
+  const channels = createChannels({ telegram: telegramChannel, logger: log });
+  const notifier = createNotifier({
+    sendMessage: (text) =>
+      bot.api.sendMessage(config.telegramChatId, text, {
+        link_preview_options: { is_disabled: true },
+      }),
+    logger: log,
+  });
+  void channels;
+  void notifier;
+
+  bot = createBot({ config, logger: log, draftService, telegramChannel, storage });
 
   let shuttingDown = false;
   const shutdown = async (signal) => {
@@ -38,6 +82,11 @@ async function main() {
       await bot.stop();
     } catch (err) {
       log.error('bot_stop_error', { error: err });
+    }
+    try {
+      storage.close();
+    } catch (err) {
+      log.error('storage_close_error', { error: err });
     }
     process.exit(0);
   };

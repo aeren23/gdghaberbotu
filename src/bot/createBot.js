@@ -1,25 +1,33 @@
 import { Bot } from 'grammy';
+import { createAuthMiddleware } from './auth.js';
+import { createCommandHandlers } from './commands.js';
 
 /**
- * grammY bot örneğini oluşturur.
- * Yetki kontrolü ve diğer komut/callback kayıtları sonraki fazlarda genişletilir.
+ * grammY bot örneğini oluşturur, yetki middleware'ini ilk sıraya bağlar ve komut işleyicilerini kaydeder.
  *
- * @param {{ config: Readonly<Record<string, any>>, logger: ReturnType<typeof import('../services/logger.js').createLogger> }} deps
+ * @param {{
+ *   config: Readonly<Record<string, any>>,
+ *   logger: ReturnType<typeof import('../services/logger.js').createLogger>,
+ *   draftService?: ReturnType<typeof import('../services/draftService.js').createDraftService>,
+ *   telegramChannel?: ReturnType<typeof import('../channels/telegramChannel.js').createTelegramChannel>,
+ *   storage?: import('../services/botStorage.js').BotStorage
+ * }} deps
  */
-export function createBot({ config, logger }) {
+export function createBot({ config, logger, draftService, telegramChannel, storage }) {
   const bot = new Bot(config.telegramBotToken);
 
-  bot.command('id', async (ctx) => {
-    const chatId = ctx.chat?.id;
-    const isAuthorized = Boolean(config.telegramChatId) && String(chatId) === config.telegramChatId;
-    const allowUnauthId = !config.telegramChatId || !config.isProduction;
+  // Yetki kontrolü her zaman ilk middleware olarak çalışır.
+  bot.use(createAuthMiddleware(config));
 
-    if (!isAuthorized && !allowUnauthId) {
-      return;
-    }
+  const handlers = createCommandHandlers({ config, draftService, telegramChannel, logger });
+  bot.command('id', handlers.handleId);
 
-    await ctx.reply(`Bu sohbetin ID'si: \`${chatId}\``, { parse_mode: 'Markdown' });
-  });
+  if (draftService && telegramChannel) {
+    bot.command('taslak', handlers.handleTaslak);
+  }
+
+  // `storage` F3 callback bağlantısında doğrudan kullanılacak.
+  void storage;
 
   bot.catch((err) => {
     logger.error('bot_error', { error: err.error, updateId: err.ctx?.update?.update_id });

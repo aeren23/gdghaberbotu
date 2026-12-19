@@ -97,3 +97,23 @@ Yalnızca sona ekle. Biçim: `## YYYY-MM-DD — kısa başlık`, altında ne yap
 - `draftService` içinde `config.dbPath` tanımlıysa `generate` seçeneklerine iletilir.
 
 **Sıradaki:** F2b.
+
+---
+
+## 2026-12-19 — F2b Telegram kanalı, yetki middleware, klavye ve /taslak
+
+**Ne yapıldı**
+- `src/bot/auth.js`: `createAuthMiddleware(config)` eklendi. Yetkili sohbet (`String(ctx.chat?.id) === String(config.telegramChatId)`) dışındaki tüm güncellemeler (komutlar, `callback_query`, mesajlar) sessizce yok sayılır; tek istisna `ctx.message?.text` değeri `/^\/id(?:@\w+)?(?:\s|$)/` ile eşleşen `/id` komutu ve `(!config.telegramChatId || !config.isProduction)` koşuludur (`idOnlyMode`'da `/id` dışındaki komutlar da reddedilir).
+- `src/bot/keyboard.js`: `buildDraftKeyboard(key, draft)` eklendi (`docs/architecture.md` §4'teki 3 satır: `wa.me` paylaşım linki, `rw:<key>` / `nx:<key>`, `ok:<key>`).
+- `src/channels/telegramChannel.js`: `createTelegramChannel` ve `isMessageNotModifiedError` eklendi. `send`, `sendRaw`, `update`, `replaceWithDraft`, `markShared`, `close`, `editMessage` metotları `parse_mode: 'HTML'` ve `link_preview_options: { is_disabled: true }` kullanır; `"message is not modified"` hatası yutulur, `close` silinmiş mesaj gibi Telegram hatalarını yakalayıp loglar (ADR-014).
+- `src/bot/commands.js`: `createCommandHandlers` eklendi. `handleId` sohbet ID'sini HTML `<code>` içinde döner. `handleTaslak` `"⏳ Taslak hazırlanıyor…"` yer tutucusu gönderir, `onSlow`'da aynı mesajı `"⏳ Hâlâ hazırlanıyor…"` yapar, başarıda `replaceWithDraft` ile aynı mesajı taslak + klavyeye dönüştürür ve `storage.attachMessage` bağlar, hatada `classified.userMessage` ile klavyesiz günceller.
+- `src/bot/createBot.js` ve `src/index.js`: `auth` ilk middleware olarak bağlandı; `/id` ve `/taslak` komutları bağlandı; `src/index.js` içinde `storage`, `telegramChannel` (`bot.api` üzerinden), `draftService` (`onLate` ile geç taslak teslimi, ADR-011), `channels` ve `notifier` kuruldu. Kapanışta `bot.stop()` ardından `storage.close()` çağrılır.
+- Birim testler eklendi: `tests/auth.test.js` (7 test) ve `tests/telegramChannel.test.js` (9 test). `npm test` → 72/72 geçti.
+
+**Dikkat**
+- `src/content/` klasörüne dokunulmadı; yeni npm paketi eklenmedi.
+- Yetkisiz `callback_query` güncellemelerinde `ctx.callbackQuery.message.text` `/id` olsa bile sızıntı olmaması için `ctx.message?.text` kontrol edildi.
+- `replaceWithDraft` hatasının taslak üretim hatası sanılmaması için `handleTaslak` içinde ayrı `try/catch` kullanıldı.
+- Canlı `/taslak` testi ve gerçek süre ölçümü kullanıcı tarafından test grubunda yapılacak.
+
+**Sıradaki:** F3.

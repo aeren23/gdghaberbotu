@@ -2,7 +2,7 @@
 
 **Son güncelleme:** 2026-12-19
 **Çalışma dalı:** `feature/haber-botu-dagitim` (açıldı)
-**Sıradaki faz:** F2b — Telegram kanalı, yetki ve /taslak
+**Sıradaki faz:** F3 — Callback'ler
 **Akış şeması (Whiteboard):** https://claude.ai/artifact/GJ6yt8EkBAET1asFAvTEsm
 
 ## Repo
@@ -29,7 +29,7 @@
 | F0 Hazırlık ve iskelet | 🟡 Kod ve testler tamam; canlı `/id` testi kullanıcıda |
 | F1 Render ve bot storage | ✅ |
 | F2a draftService ve kanallar | ✅ |
-| F2b Telegram kanalı, yetki, /taslak | ⬜ |
+| F2b Telegram kanalı, yetki, /taslak | 🟡 Kod ve testler tamam; canlı /taslak testi kullanıcıda |
 | F3 Callback'ler | ⬜ |
 | F4 Zamanlama, /durum, hata bildirimi | ⬜ |
 | F5 E-posta kanalı | ⬜ |
@@ -63,6 +63,7 @@
 ## Bekleyen canlı denemeler (kullanıcı)
 
 - F0: BotFather test botu aç, grubu supergroup yap, `.env` doldur, `/id` ile chat ID al.
+- F2b: Test grubunda `/taslak` çalıştır (gerçek üretim süresini ölçüp `docs/log.md`'ye ekle), yetkisiz sohbetten `/taslak` ve (production'da) `/id` yanıtsız kaldığını doğrula.
 
 ## Kişi A'ya sorular / notlar
 
