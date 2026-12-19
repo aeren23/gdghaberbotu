@@ -76,3 +76,24 @@ Yalnızca sona ekle. Biçim: `## YYYY-MM-DD — kısa başlık`, altında ne yap
 - `hasMorningRun`, UTC gün dönümü farkını kaçırmamak için ±1 günlük pencere sorgulayıp `getLocalDay` ile yerel güne göre filtreliyor.
 
 **Sıradaki:** F2a.
+
+---
+
+## 2026-12-19 — F2a draftService, channels ve notifier
+
+**Ne yapıldı**
+- `src/services/draftService.js`: `createDraftService({ storage, generate, clock, timers, config, logger, onLate })` eklendi; `{ run, isBusy, waitForActive }` döndürür.
+  - Mutex (ADR-006): `Symbol` token tabanlı tek aktif ön plan kilidi; eşzamanlı `command`/`button` istekleri beklemeden sınıflandırılmış `BusyError` alır, `cron` `retryDelayMs` sonra `attempt = 2` ile tek kez tekrar eder.
+  - Ara durum ve sert sınır (ADR-011): `slowNoticeMs` (45000 ms) sonunda `onSlow?.()` çağrılır (senkron/asenkron hataları yutulup loglanır); `hardTimeoutMs` (180000 ms) sonunda `TIMEOUT` kaydedilip kilit açılır ve `HardTimeoutError` fırlatılır. Arka plandaki çağrı izlenmeye devam eder: sonradan başarılı olursa `status: 'late'` olarak kaydedilir, `runs` satırı metriklerle `ok` olarak güncellenir, tek satır JSON log atılır ve `await onLate?.({ draft, key, runId, trigger })` çağrılır. Hata verirse `unhandledRejection` oluşmadan `runs` satırı `error` olarak güncellenir ve loglanır.
+  - Tekrar (ADR-013): yalnızca `trigger === 'cron'` ve `attempt === 1` iken `classified.transient === true` veya `BusyError` durumunda `retryDelayMs` (120000 ms) bekleyip tek kez `attempt = 2` dener; kalıcı hatada (`NO_API_KEY`, `TIMEOUT` vb.) tekrar yapılmaz.
+  - Kapanış desteği (ADR-015): `waitForActive(maxMs = 10000)` aktif ve geç kalan arka plan üretimlerini en fazla `maxMs` bekler.
+- `src/channels/index.js`: `createChannels({ telegram, email = null, logger })` eklendi. `broadcast(draft, meta)` `Promise.allSettled` ile Telegram ve (varsa) e-postaya gönderir; bir kanal hatası diğerini engellemez ve loglanır. `telegramOnly(draft, meta)` yalnızca Telegram'a gönderir (ADR-012).
+- `src/services/notifier.js`: `createNotifier({ sendMessage, logger })` eklendi. `notifyError(classified)` yalnızca `classified.userMessage` (ham hata metni asla değil; boşsa sabit Türkçe yedek mesaj) gönderir; gönderim hatasını yakalayıp loglar.
+- Birim testler eklendi: `tests/draftService.test.js` (10 test, sahte `clock`/`timers` ve `:memory:` `BotStorage`), `tests/channels.test.js` (4 test), `tests/notifier.test.js` (2 test). `npm test` → 56/56 geçti.
+
+**Dikkat**
+- `src/content/` klasörüne dokunulmadı; yeni npm paketi eklenmedi.
+- Token tabanlı kilit serbest bırakma sayesinde, zaman aşımına uğrayıp kilidi açmış bir üretimin geç tamamlanması, o sırada başlamış yeni bir üretimin kilidini yanlışlıkla düşürmez.
+- `draftService` içinde `config.dbPath` tanımlıysa `generate` seçeneklerine iletilir.
+
+**Sıradaki:** F2b.
