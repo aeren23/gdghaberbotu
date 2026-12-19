@@ -220,7 +220,7 @@ describe('telegramChannel', () => {
 });
 
 describe('commandHandlers', () => {
-  it('handleId sohbet ID değerini HTML <code> içinde döndürür', async () => {
+  it('handleId sohbet ID ve varsa kullanıcı ID değerini HTML <code> içinde döndürür', async () => {
     const logger = makeLogger();
     const handlers = createCommandHandlers({ config: { telegramChatId: '-100555' }, logger });
     const replies = [];
@@ -231,11 +231,22 @@ describe('commandHandlers', () => {
         replies.push({ text, options });
       },
     });
+    await handlers.handleId({
+      chat: { id: -100555 },
+      from: { id: 777 },
+      async reply(text, options) {
+        replies.push({ text, options });
+      },
+    });
 
-    assert.equal(replies.length, 1);
+    assert.equal(replies.length, 2);
     assert.equal(replies[0].text, "Bu sohbetin ID'si: <code>-100555</code>");
     assert.equal(replies[0].options.parse_mode, 'HTML');
     assert.deepEqual(replies[0].options.link_preview_options, { is_disabled: true });
+    assert.equal(
+      replies[1].text,
+      "Bu sohbetin ID'si: <code>-100555</code>\nKullanıcı ID'si: <code>777</code>",
+    );
   });
 
   it('handleTaslak yer tutucu -> onSlow -> aynı mesajı taslak + klavyeye dönüştürür', async () => {

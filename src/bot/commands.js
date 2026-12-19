@@ -141,7 +141,11 @@ export function createCommandHandlers({
    */
   async function handleId(ctx) {
     const chatId = ctx.chat?.id ?? '';
-    await ctx.reply(`Bu sohbetin ID'si: <code>${escapeHtml(chatId)}</code>`, {
+    const lines = [`Bu sohbetin ID'si: <code>${escapeHtml(chatId)}</code>`];
+    if (ctx.from?.id !== undefined) {
+      lines.push(`Kullanıcı ID'si: <code>${escapeHtml(ctx.from.id)}</code>`);
+    }
+    await ctx.reply(lines.join('\n'), {
       parse_mode: 'HTML',
       link_preview_options: { is_disabled: true },
     });
@@ -361,7 +365,7 @@ export function createCommandHandlers({
    * @param {import('grammy').Context} ctx
    */
   async function handleKaynakEkle(ctx) {
-    if (!(await checkAdmin(ctx, config))) {
+    if (!(await checkAdmin(ctx, config, logger))) {
       await ctx.reply('⛔ Bu komut yalnızca grup yöneticilerine açıktır.', {
         link_preview_options: { is_disabled: true },
       });
@@ -433,7 +437,7 @@ export function createCommandHandlers({
    * @param {import('grammy').Context} ctx
    */
   async function handleKaynakSil(ctx) {
-    if (!(await checkAdmin(ctx, config))) {
+    if (!(await checkAdmin(ctx, config, logger))) {
       await ctx.reply('⛔ Bu komut yalnızca grup yöneticilerine açıktır.', {
         link_preview_options: { is_disabled: true },
       });

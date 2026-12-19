@@ -1,3 +1,5 @@
+import { log } from '../services/logger.js';
+
 const ID_COMMAND_RE = /^\/id(?:@\w+)?(?:\s|$)/;
 
 /**
@@ -31,13 +33,16 @@ export function createAuthMiddleware(config) {
 
 /**
  * Komutu gönderen kullanıcının grup yöneticisi (veya yapılandırılmış ek yönetici) olup olmadığını kontrol eder.
- * API hatası veya eksik bilgi durumunda fail-closed (`false`) döner (ADR-020).
+ * Özel sohbette (`private`, yetki middleware'i `TELEGRAM_CHAT_ID` eşleşmesini doğrulamışsa) sahibi yetkili kabul eder.
+ * Grup/supergroup'ta önce `getChatAdministrators` (bot yönetici olmasa da çalışır), olmazsa `getChatMember` dener.
+ * API hatası veya eksik bilgi durumunda uyarı loglayıp fail-closed (`false`) döner (ADR-020).
  *
  * @param {import('grammy').Context} ctx
  * @param {{ telegramAdminIds?: string[] }} [config]
+ * @param {{ warn?: Function }} [logger]
  * @returns {Promise<boolean>}
  */
-export async function isGroupAdmin(ctx, config) {
+export async function isGroupAdmin(ctx, config, logger = log) {
   const userId = ctx?.from?.id;
   if (
     userId !== undefined &&
@@ -60,16 +65,56 @@ export async function isGroupAdmin(ctx, config) {
     return false;
   }
 
-  try {
-    const member =
-      typeof ctx.getChatMember === 'function'
-        ? await ctx.getChatMember(userId)
-        : ctx.api?.getChatMember
-          ? await ctx.api.getChatMember(ctx.chat.id, userId)
-          : null;
-    const status = member?.status;
-    return status === 'creator' || status === 'administrator';
-  } catch {
-    return false;
+  // Özel sohbet: yetki middleware'i TELEGRAM_CHAT_ID eşleşmesini zaten doğruladı.
+  if (ctx?.chat?.type === 'private' && String(ctx.chat.id) === String(userId)) {
+    return true;
   }
+
+  let lastError = null;
+  const hasGetAdmins =
+    typeof ctx.getChatAdministrators === 'function' ||
+    typeof ctx.api?.getChatAdministrators === 'function';
+
+  if (hasGetAdmins) {
+    try {
+      const admins =
+        typeof ctx.getChatAdministrators === 'function'
+          ? await ctx.getChatAdministrators()
+          : await ctx.api.getChatAdministrators(ctx.chat.id);
+      if (Array.isArray(admins)) {
+        return admins.some(
+          (member) =>
+            String(member?.user?.id) === String(userId) &&
+            (member?.status === 'creator' || member?.status === 'administrator'),
+        );
+      }
+    } catch (err) {
+      lastError = err;
+    }
+  }
+
+  const hasGetMember =
+    typeof ctx.getChatMember === 'function' || typeof ctx.api?.getChatMember === 'function';
+
+  if (hasGetMember) {
+    try {
+      const member =
+        typeof ctx.getChatMember === 'function'
+          ? await ctx.getChatMember(userId)
+          : await ctx.api.getChatMember(ctx.chat.id, userId);
+      const status = member?.status;
+      return status === 'creator' || status === 'administrator';
+    } catch (err) {
+      lastError = err;
+    }
+  }
+
+  if (lastError) {
+    logger?.warn?.('admin_check_failed', {
+      error: lastError,
+      chatType: ctx?.chat?.type,
+    });
+  }
+
+  return false;
 }
