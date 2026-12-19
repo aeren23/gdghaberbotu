@@ -58,3 +58,21 @@ Yalnızca sona ekle. Biçim: `## YYYY-MM-DD — kısa başlık`, altında ne yap
 - Canlı `/id` denemesi token/.env hazır olunca kullanıcı tarafından yapılacak.
 
 **Sıradaki:** F1.
+
+---
+
+## 2026-12-19 — F1 Render, botStorage, errors ve time
+
+**Ne yapıldı**
+- `src/services/time.js`: `Intl.DateTimeFormat('en-CA', ...)` (`formatToParts`, `hourCycle: 'h23'`) ile `getLocalDay` (`YYYY-MM-DD`) ve `getLocalTime` (`HH:MM`) yardımcıları yazıldı.
+- `src/services/botStorage.js`: `BotStorage` sınıfı ve `createBotStorage` factory'si eklendi (`better-sqlite3`, ayrı bağlantı, `journal_mode = WAL`, `busy_timeout = 5000`, `:memory:` dışında üst klasör oluşturma). `drafts`/`runs` şeması ve indeksleri (`docs/architecture.md` §3) kuruldu; `saveDraft`, `getDraft` (`draft` alanı JSON parse edilmiş), `attachMessage`, `setStatus`, `pendingForDay` (`pending` ve `late` dahil, ADR-011), `chain` (döngü korumalı benzersiz `draft_id` zinciri), `startRun`, `finishRun`, `lastRun`, `hasMorningRun` (saat dilimi sınırına duyarlı), `markInterruptedRuns` (ADR-015) ve `close` uygulandı.
+- `src/services/render.js`: `escapeHtml`, `renderTelegramHtml` (`CATEGORY_EMOJI` doğrudan `../content/formatter.js`'den, önizleme alanlardan ayrı, `<pre>` içinde ham `draft.text`, `sharedBy`/`sharedAt`/`closedNote`/`lateNote`/`slowNotice` destekli), `buildWhatsAppLink` ve `renderEmail` yazıldı.
+- `src/services/errors.js`: `BusyError`, `HardTimeoutError` ve `classifyError` (`docs/spec.md` §2 tablosundaki tüm satırlar, küçük harf eşleme, `status`, `code`, `cause.code`, `dogrulamadan gecemedi` desteği) eklendi.
+- Birim testler eklendi: `tests/time.test.js`, `tests/render.test.js`, `tests/botStorage.test.js`, `tests/errors.test.js`. `npm test` → 40/40 geçti (A'nın 17 + F0'ın 6 + F1'in 17 testi).
+
+**Dikkat**
+- `src/content/` klasörüne dokunulmadı.
+- `getLocalTime` içinde gece yarısının `24:00` dönmemesi için `hourCycle: 'h23'` kullanıldı.
+- `hasMorningRun`, UTC gün dönümü farkını kaçırmamak için ±1 günlük pencere sorgulayıp `getLocalDay` ile yerel güne göre filtreliyor.
+
+**Sıradaki:** F2a.

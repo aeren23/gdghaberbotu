@@ -2,7 +2,7 @@
 
 **Son güncelleme:** 2026-12-19
 **Çalışma dalı:** `feature/haber-botu-dagitim` (açıldı)
-**Sıradaki faz:** F1 — Render ve bot storage
+**Sıradaki faz:** F2a — draftService ve kanallar
 **Akış şeması (Whiteboard):** https://claude.ai/artifact/GJ6yt8EkBAET1asFAvTEsm
 
 ## Repo
@@ -27,7 +27,7 @@
 | Faz | Durum |
 |---|---|
 | F0 Hazırlık ve iskelet | 🟡 Kod ve testler tamam; canlı `/id` testi kullanıcıda |
-| F1 Render ve bot storage | ⬜ |
+| F1 Render ve bot storage | ✅ |
 | F2a draftService ve kanallar | ⬜ |
 | F2b Telegram kanalı, yetki, /taslak | ⬜ |
 | F3 Callback'ler | ⬜ |
