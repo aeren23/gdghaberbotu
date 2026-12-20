@@ -127,4 +127,26 @@ describe('createChannels', () => {
     assert.equal(emailCalls, 0);
     assert.deepEqual(res, { d: draft, m: meta });
   });
+
+  it('telegram = null iken broadcast yalnızca e-posta kanalına gönderir, telegramOnly null döner', async () => {
+    const logSpy = createLogSpy();
+    let emailCalls = 0;
+
+    const channels = createChannels({
+      telegram: null,
+      email: {
+        send: async () => {
+          emailCalls += 1;
+          return { id: 'mail-only' };
+        },
+      },
+      logger: logSpy.logger,
+    });
+
+    const result = await channels.broadcast({ id: 'draft-5' }, { key: 15 });
+    assert.equal(emailCalls, 1);
+    assert.equal('telegram' in result, false);
+    assert.equal(result.email?.status, 'fulfilled');
+    assert.equal(await channels.telegramOnly({ id: 'draft-5' }), null);
+  });
 });

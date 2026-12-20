@@ -1,7 +1,7 @@
 {
   "name": "gdg-haber-botu",
   "version": "1.0.0",
-  "description": "GDG on Campus PAU gunluk teknoloji haberi taslak botu - Icerik hatti (Kisi A)",
+  "description": "GDG on Campus PAU gunluk teknoloji haberi taslak botu",
   "type": "module",
   "engines": {
     "node": ">=24.0.0"

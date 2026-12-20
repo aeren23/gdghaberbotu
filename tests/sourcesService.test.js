@@ -380,4 +380,27 @@ describe('normalizeCategory ve Türkçe kategori takma adları', () => {
       fixture.cleanup();
     }
   });
+
+  it('add çok satırlı ve fazla boşluklu kaynak adını tek satıra indirger', async () => {
+    const fixture = makeSeedFixture([]);
+    try {
+      const service = createSourcesService({
+        sourcesPath: fixture.sourcesPath,
+        seedPath: fixture.seedPath,
+        fetchFeed: async () => [{ id: '1' }],
+      });
+
+      const res = await service.add({
+        category: 'dev',
+        url: 'https://multiline.example/rss',
+        name: '  Örnek\n  Teknoloji\t  Blogu  ',
+      });
+      assert.equal(res.source.name, 'Örnek Teknoloji Blogu');
+
+      const list = await service.list();
+      assert.equal(list[0].name, 'Örnek Teknoloji Blogu');
+    } finally {
+      fixture.cleanup();
+    }
+  });
 });

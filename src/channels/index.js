@@ -6,21 +6,24 @@ import { log } from '../services/logger.js';
  * bir kanalın hatası diğerini engellemez.
  *
  * @param {{
- *   telegram: { send: (draft: any, meta?: any) => Promise<any> | any },
+ *   telegram?: { send: (draft: any, meta?: any) => Promise<any> | any } | null,
  *   email?: { send: (draft: any, meta?: any) => Promise<any> | any } | null,
  *   logger?: { info: Function, warn: Function, error: Function }
- * }} options
+ * }} [options]
  */
-export function createChannels({ telegram, email = null, logger = log }) {
+export function createChannels({ telegram = null, email = null, logger = log } = {}) {
   /**
-   * Telegram ve (etkinse) e-posta kanallarına paralel gönderim yapar.
+   * Etkin kanallara (Telegram ve/veya e-posta) paralel gönderim yapar.
    * @param {any} draft
    * @param {any} [meta]
-   * @returns {Promise<{ telegram: PromiseSettledResult<any>, email?: PromiseSettledResult<any> }>}
+   * @returns {Promise<{ telegram?: PromiseSettledResult<any>, email?: PromiseSettledResult<any> }>}
    */
   async function broadcast(draft, meta) {
     /** @type {Array<[string, { send: (draft: any, meta?: any) => any }]>} */
-    const targets = [['telegram', telegram]];
+    const targets = [];
+    if (telegram) {
+      targets.push(['telegram', telegram]);
+    }
     if (email) {
       targets.push(['email', email]);
     }
@@ -44,7 +47,7 @@ export function createChannels({ telegram, email = null, logger = log }) {
       }
     }
 
-    return /** @type {{ telegram: PromiseSettledResult<any>, email?: PromiseSettledResult<any> }} */ (
+    return /** @type {{ telegram?: PromiseSettledResult<any>, email?: PromiseSettledResult<any> }} */ (
       results
     );
   }
@@ -55,6 +58,9 @@ export function createChannels({ telegram, email = null, logger = log }) {
    * @param {any} [meta]
    */
   function telegramOnly(draft, meta) {
+    if (!telegram) {
+      return Promise.resolve(null);
+    }
     return telegram.send(draft, meta);
   }
 

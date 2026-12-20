@@ -91,7 +91,7 @@ export function createTelegramChannel({
 
     const sent = await api.sendMessage(chatId, html, sendOptions);
     if (key !== undefined && key !== null && storage) {
-      storage.attachMessage(key, String(chatId), sent.message_id);
+      storage.attachMessage(key, String(sent?.chat?.id ?? chatId), sent.message_id);
     }
     return sent;
   }
@@ -148,12 +148,13 @@ export function createTelegramChannel({
    * @param {Parameters<typeof renderTelegramHtml>[1]} [options]
    */
   async function replaceWithDraft(key, draft, targetChatId, messageId, options = {}) {
+    const html = renderTelegramHtml(draft, options);
+    const replyMarkup = buildDraftKeyboard(key, draft);
+    const edited = await editMessage(targetChatId, messageId, html, { replyMarkup });
     if (storage) {
       storage.attachMessage(key, String(targetChatId), messageId);
     }
-    const html = renderTelegramHtml(draft, options);
-    const replyMarkup = buildDraftKeyboard(key, draft);
-    return editMessage(targetChatId, messageId, html, { replyMarkup });
+    return edited;
   }
 
   /**

@@ -32,7 +32,7 @@ export function shouldRunCatchUp({ now, config, storage }) {
  * Günlük cron görevini ve açılış telafisini yöneten zamanlayıcı oluşturur (ADR-012, ADR-013).
  *
  * @param {{
- *   config: { schedule: string, timezone?: string, morningStart?: string, catchUpUntil?: string },
+ *   config: { schedule: string, timezone?: string, morningStart?: string, catchUpUntil?: string, channels?: { telegram?: { enabled?: boolean } } },
  *   storage: { hasMorningRun: (day: string) => boolean },
  *   draftService: { run: (opts: { trigger: 'cron' | 'startup' }) => Promise<{ draft: any, key: number, runId?: number }> },
  *   channels: { broadcast: (draft: any, meta?: any) => Promise<any> },
@@ -65,6 +65,14 @@ export function createScheduler({
       result = await draftService.run({ trigger });
     } catch (err) {
       const classified = /** @type {any} */ (err)?.classified ?? classifyError(err);
+      if (trigger === 'startup' && classified.code === 'BUSY') {
+        logger.warn('scheduled_startup_skipped_busy', {
+          trigger,
+          code: classified.code,
+          error: err,
+        });
+        return false;
+      }
       logger.error('scheduled_draft_failed', {
         trigger,
         code: classified.code,
@@ -83,7 +91,22 @@ export function createScheduler({
     }
 
     try {
-      await channels.broadcast(result.draft, { key: result.key, trigger });
+      const results = await channels.broadcast(result.draft, { key: result.key, trigger });
+      const telegramFailed = results?.telegram?.status === 'rejected';
+      const emailFailed = results?.email?.status === 'rejected';
+      if (telegramFailed || emailFailed) {
+        logger.error('scheduled_broadcast_failed', {
+          trigger,
+          key: result.key,
+          draftId: result.draft?.id ?? null,
+          telegramFailed,
+          emailFailed,
+        });
+      }
+      const telegramEnabled = config.channels?.telegram?.enabled !== false;
+      if (telegramEnabled && telegramFailed) {
+        return false;
+      }
     } catch (err) {
       logger.error('scheduled_broadcast_failed', {
         trigger,
@@ -130,8 +153,7 @@ export function createScheduler({
       return false;
     }
     logger.info('scheduler_catchup_triggered', { timezone: config.timezone });
-    await runScheduled('startup');
-    return true;
+    return await runScheduled('startup');
   }
 
   /**

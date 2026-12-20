@@ -54,7 +54,7 @@ const MESSAGE_RULES = [
     patterns: ['rss kaynaklarindan hic haber alinamadi'],
     code: 'NO_FEEDS',
     transient: true,
-    userMessage: '⚠️ Haber kaynaklarına ulaşılamadı. Biraz sonra tekrar denenecek.',
+    userMessage: '⚠️ Haber kaynaklarına ulaşılamadı. Lütfen biraz sonra tekrar deneyin.',
   },
   {
     patterns: ['uygun yeni haber adayi kalmadi'],
@@ -83,6 +83,8 @@ const MESSAGE_RULES = [
 ];
 
 const NETWORK_TOKENS = ['fetch failed', 'etimedout', 'econnreset'];
+const QUOTA_MESSAGE_RE =
+  /resource_exhausted|too many requests|\bhttp\s*429\b|\bstatus[:=\s]+429\b|\bcode[:=\s]+429\b/i;
 
 /**
  * Ham hatayı kullanıcı dostu Türkçe mesaja, sabit koda ve geçicilik bilgisine sınıflandırır (ADR-016, spec.md §2).
@@ -138,7 +140,7 @@ export function classifyError(err) {
     }
   }
 
-  if (status === 429 || message.includes('resource_exhausted') || message.includes('429')) {
+  if (status === 429 || QUOTA_MESSAGE_RE.test(message)) {
     return {
       code: 'QUOTA',
       transient: true,

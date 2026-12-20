@@ -11,7 +11,7 @@ describe('classifyError', () => {
         expected: {
           code: 'NO_FEEDS',
           transient: true,
-          userMessage: '⚠️ Haber kaynaklarına ulaşılamadı. Biraz sonra tekrar denenecek.',
+          userMessage: '⚠️ Haber kaynaklarına ulaşılamadı. Lütfen biraz sonra tekrar deneyin.',
         },
       },
       {
@@ -87,12 +87,39 @@ describe('classifyError', () => {
         },
       },
       {
-        name: 'QUOTA (mesajda 429)',
+        name: 'QUOTA (mesajda HTTP 429)',
         err: new Error('HTTP 429 returned from upstream'),
         expected: {
           code: 'QUOTA',
           transient: true,
           userMessage: '⚠️ Gemini kotası doldu.',
+        },
+      },
+      {
+        name: 'QUOTA (mesajda status: 429)',
+        err: new Error('Upstream failed with status: 429'),
+        expected: {
+          code: 'QUOTA',
+          transient: true,
+          userMessage: '⚠️ Gemini kotası doldu.',
+        },
+      },
+      {
+        name: 'UNKNOWN (yanlış pozitif 429 — article 14290)',
+        err: new Error('article 14290 parse failed'),
+        expected: {
+          code: 'UNKNOWN',
+          transient: false,
+          userMessage: '⚠️ Taslak üretilemedi. Ayrıntılar loglarda.',
+        },
+      },
+      {
+        name: 'UNKNOWN (yanlış pozitif 429 — line 429)',
+        err: new Error('syntax error at line 429'),
+        expected: {
+          code: 'UNKNOWN',
+          transient: false,
+          userMessage: '⚠️ Taslak üretilemedi. Ayrıntılar loglarda.',
         },
       },
       {

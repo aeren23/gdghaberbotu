@@ -11,6 +11,7 @@ import {
 import { log } from './logger.js';
 
 const MAX_SOURCE_NAME_LENGTH = 80;
+const RENAME_RETRY_DELAYS_MS = [30, 60, 120];
 const INVALID_CATEGORY_MESSAGE =
   'Geçersiz kategori. Kullanılabilir: ai (Yapay Zekâ), dev (Yazılım), gaming (Oyun), career (Kariyer).';
 const CATEGORY_ALIASES = new Map([
@@ -110,7 +111,20 @@ export function createSourcesService({
     const payload = `${JSON.stringify(sources, null, 2)}\n`;
     await fs.promises.writeFile(tmpPath, payload, 'utf8');
     try {
-      await fs.promises.rename(tmpPath, sourcesPath);
+      for (let attempt = 0; ; attempt += 1) {
+        try {
+          await fs.promises.rename(tmpPath, sourcesPath);
+          break;
+        } catch (err) {
+          const code = /** @type {NodeJS.ErrnoException} */ (err)?.code;
+          const canRetry =
+            (code === 'EPERM' || code === 'EBUSY') && attempt < RENAME_RETRY_DELAYS_MS.length;
+          if (!canRetry) {
+            throw err;
+          }
+          await new Promise((resolve) => setTimeout(resolve, RENAME_RETRY_DELAYS_MS[attempt]));
+        }
+      }
     } catch (err) {
       await fs.promises.unlink(tmpPath).catch(() => {});
       throw err;
@@ -188,7 +202,7 @@ export function createSourcesService({
     }
     const normalizedUrl = normalizeUrl(parsedUrl.toString());
 
-    const trimmedName = String(name ?? '').trim();
+    const trimmedName = String(name ?? '').replace(/\s+/g, ' ').trim();
     if (!trimmedName) {
       throw new Error('Kaynak adı boş olamaz.');
     }

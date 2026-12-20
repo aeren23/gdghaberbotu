@@ -149,6 +149,30 @@ export function createCallbackHandler({ storage, draftService, telegramChannel, 
     }
 
     const latest = storage.getDraft(key);
+    const draftDay = latest?.day ?? record.day;
+    const alreadySharedToday = Boolean(draftDay && storage.hasSharedForDay?.(draftDay));
+    if ((latest && (latest.status === 'shared' || latest.status === 'closed')) || alreadySharedToday) {
+      storage.setStatus(result.key, 'closed');
+      logger.warn('callback_draft_closed_concurrent_share', {
+        action,
+        key,
+        newKey: result.key,
+        status: latest?.status ?? null,
+        alreadySharedToday,
+      });
+      try {
+        await telegramChannel.sendRaw('ℹ️ Bugünün haberi paylaşıldı.');
+      } catch (notifyErr) {
+        logger.warn('callback_closed_notify_failed', {
+          action,
+          key,
+          newKey: result.key,
+          error: notifyErr,
+        });
+      }
+      return;
+    }
+
     if (latest && !ACTIONABLE_STATUSES.has(latest.status)) {
       logger.warn('callback_old_draft_no_longer_actionable', {
         action,
@@ -171,23 +195,34 @@ export function createCallbackHandler({ storage, draftService, telegramChannel, 
 
     const oldChatId = latest?.chat_id ?? record.chat_id;
     const oldMessageId = latest?.message_id ?? record.message_id;
-    storage.setStatus(key, 'replaced');
 
-    if (oldChatId === null || oldMessageId === null) {
+    if (oldChatId !== null && oldMessageId !== null) {
+      try {
+        await telegramChannel.replaceWithDraft(result.key, result.draft, oldChatId, oldMessageId);
+        storage.setStatus(key, 'replaced');
+        return;
+      } catch (editErr) {
+        logger.error('callback_replace_failed', {
+          action,
+          key,
+          newKey: result.key,
+          chatId: oldChatId,
+          messageId: oldMessageId,
+          error: editErr,
+        });
+      }
+    } else {
       logger.warn('callback_old_message_missing', { action, key, newKey: result.key });
-      return;
     }
 
     try {
-      await telegramChannel.replaceWithDraft(result.key, result.draft, oldChatId, oldMessageId);
-    } catch (editErr) {
-      logger.error('callback_replace_failed', {
+      await telegramChannel.send(result.draft, { key: result.key });
+    } catch (sendErr) {
+      logger.error('callback_send_replacement_failed', {
         action,
         key,
         newKey: result.key,
-        chatId: oldChatId,
-        messageId: oldMessageId,
-        error: editErr,
+        error: sendErr,
       });
     }
   }

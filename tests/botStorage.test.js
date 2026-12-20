@@ -229,7 +229,28 @@ describe('BotStorage', () => {
       });
       const newerCron = storage.startRun({ trigger: 'cron', startedAt: '2026-12-19T08:01:00.000Z' });
       storage.finishRun(newerCron, { status: 'ok', finishedAt: '2026-12-19T08:01:05.000Z' });
+      const newerInterrupted = storage.startRun({
+        trigger: 'command',
+        startedAt: '2026-12-19T08:02:00.000Z',
+      });
+      storage.markInterruptedRuns('2026-12-19T08:02:05.000Z');
+      assert.notEqual(storage.lastManualRun().id, newerInterrupted);
       assert.equal(storage.lastManualRun().id, prevDayId);
+    } finally {
+      storage.close();
+    }
+  });
+
+  it('hasSharedForDay yalnızca ilgili günde shared taslak varsa true döndürür', () => {
+    const storage = createBotStorage(':memory:', { timeZone: 'Europe/Istanbul' });
+    try {
+      storage.saveDraft({ draft: makeDraft('p'), trigger: 'cron', day: '2026-12-19', status: 'pending' });
+      assert.equal(storage.hasSharedForDay('2026-12-19'), false);
+      assert.equal(storage.hasSharedForDay('2026-12-20'), false);
+
+      storage.saveDraft({ draft: makeDraft('s'), trigger: 'cron', day: '2026-12-19', status: 'shared' });
+      assert.equal(storage.hasSharedForDay('2026-12-19'), true);
+      assert.equal(storage.hasSharedForDay('2026-12-20'), false);
     } finally {
       storage.close();
     }

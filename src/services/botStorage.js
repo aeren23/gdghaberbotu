@@ -267,6 +267,19 @@ export class BotStorage {
   }
 
   /**
+   * Verilen yerel günde `shared` durumunda en az bir taslak olup olmadığını kontrol eder (ADR-014).
+   *
+   * @param {string} day YYYY-MM-DD biçiminde yerel gün
+   * @returns {boolean}
+   */
+  hasSharedForDay(day) {
+    const row = this.db
+      .prepare("SELECT 1 FROM drafts WHERE day = ? AND status = 'shared' LIMIT 1")
+      .get(day);
+    return Boolean(row);
+  }
+
+  /**
    * Verilen `key` ve `parent_key` zincirindeki tüm benzersiz `draft_id` değerlerini döndürür (`nx` için).
    *
    * @param {number} key
@@ -416,6 +429,7 @@ export class BotStorage {
         SELECT *
         FROM runs
         WHERE trigger IN ('command', 'button')
+          AND status != 'interrupted'
           AND (error_code IS NULL OR error_code NOT IN ('BUSY', 'RATE_LIMITED'))
         ORDER BY id DESC
         LIMIT 1

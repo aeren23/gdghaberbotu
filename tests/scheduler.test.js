@@ -4,7 +4,7 @@ import { createBot } from '../src/bot/createBot.js';
 import { createCommandHandlers } from '../src/bot/commands.js';
 import { createScheduler, shouldRunCatchUp } from '../src/scheduler.js';
 import { createBotStorage } from '../src/services/botStorage.js';
-import { classifyError } from '../src/services/errors.js';
+import { BusyError, classifyError } from '../src/services/errors.js';
 import { createLogger } from '../src/services/logger.js';
 
 function createLogSpy() {
@@ -347,6 +347,75 @@ describe('createScheduler', () => {
 
     assert.equal(notified, false);
     assert.ok(logSpy.entries().some((e) => e.event === 'scheduled_broadcast_failed'));
+  });
+
+  it('broadcast Telegram reject dönerse scheduled_broadcast_failed loglar ve false döner', async () => {
+    const logSpy = createLogSpy();
+    const scheduler = createScheduler({
+      config: { ...config, channels: { telegram: { enabled: true } } },
+      storage: { hasMorningRun: () => false },
+      draftService: {
+        async run() {
+          return { draft: { id: 'draft-rej-1' }, key: 9, runId: 1 };
+        },
+      },
+      channels: {
+        async broadcast() {
+          return {
+            telegram: { status: 'rejected', reason: new Error('telegram 500') },
+            email: { status: 'fulfilled', value: 'ok' },
+          };
+        },
+      },
+      clock: () => new Date('2026-12-19T07:00:00.000Z'),
+      logger: logSpy.logger,
+    });
+
+    const ok = await scheduler.runCatchUpIfNeeded();
+    assert.equal(ok, false);
+    assert.ok(
+      logSpy.entries().some(
+        (e) =>
+          e.event === 'scheduled_broadcast_failed' &&
+          e.telegramFailed === true &&
+          e.emailFailed === false,
+      ),
+    );
+  });
+
+  it('startup tetikleyicisi BUSY hatası aldığında bildirim göndermez, uyarı loglar ve false döner', async () => {
+    const logSpy = createLogSpy();
+    let notified = false;
+    const busyErr = new BusyError();
+    busyErr.classified = classifyError(busyErr);
+
+    const scheduler = createScheduler({
+      config,
+      storage: { hasMorningRun: () => false },
+      draftService: {
+        async run() {
+          throw busyErr;
+        },
+      },
+      channels: {
+        async broadcast() {
+          throw new Error('broadcast çağrılmamalı');
+        },
+      },
+      notifier: {
+        async notifyError() {
+          notified = true;
+        },
+      },
+      clock: () => new Date('2026-12-19T07:00:00.000Z'),
+      logger: logSpy.logger,
+    });
+
+    const ok = await scheduler.runCatchUpIfNeeded();
+    assert.equal(ok, false);
+    assert.equal(notified, false);
+    assert.ok(logSpy.entries().some((e) => e.level === 'warn' && e.event === 'scheduled_startup_skipped_busy'));
+    assert.ok(!logSpy.entries().some((e) => e.event === 'scheduled_draft_failed'));
   });
 });
 

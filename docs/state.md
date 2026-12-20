@@ -79,6 +79,8 @@
 ## Kişi A'ya sorular / notlar
 
 - **`markDraftAsSent(draft)` hatası (`src/content/index.js:303-308`, `src/content/storage.js:99,106-112`):** `ON CONFLICT DO UPDATE` ile `published_at`'ı `null` yapıyor ve orijinal İngilizce RSS başlığının üzerine Türkçe `draft.title` yazıyor. Bu da benzer başlık elemesini (`filter.js:106,150`) zayıflatıyor. B tarafı ADR-017 ile "Paylaşıldı" butonunda bu fonksiyonu çağırmıyor.
+- **SQLite bağlantı sızıntısı (`src/content/index.js:113-114`):** `new ContentStorage(options.dbPath)` çağrısı `try/finally` bloğunun dışında yapıldığı için hemen ardından gelen `createLLMProvider()` hata fırlatırsa (ör. `GEMINI_API_KEY` eksikse) SQLite bağlantısı kapatılmadan sızıyor. `storage` kurulumunun `try` içine veya `llm` kurulumunun sonrasına alınması önerilir.
+- **`loadSources` ve `response.text()` boyut sınırı (`src/content/rssCollector.js:90`, `src/content/extractor.js:87`):** `sources.json` okuması ve makale HTML gövdesinin `await response.text()` ile belleğe alınması boyut sınırı olmadan yapılıyor; beklenmedik büyük dosya/yanıtlarda bellek baskısını önlemek için üst sınır konulması önerilir.
 - **SQLite `busy_timeout` önerisi (`src/content/storage.js:23-24`):** `WAL` açık ama `busy_timeout` ayarlı değil. B kendi bağlantısında `busy_timeout = 5000` ayarlıyor; A'nın bağlantısında da eklenmesi önerilir.
 - **Yeniden yazma doğrulama hatası (`src/content/index.js:153`):** `Yeniden yazilan taslak dogrulamadan gecemedi` mesajı `NO_VALID_DRAFT` için `spec.md` §2 tablosuna eklendi (`dogrulamadan gecemedi`).
 - `samples/` klasöründeki 10 örnek taslağı üretip commit eder misin? Ekip değerlendirmesi (10'dan 8'i "olduğu gibi paylaşılabilir") buna bağlı.

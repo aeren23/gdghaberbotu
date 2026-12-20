@@ -1,4 +1,4 @@
-import { log } from '../services/logger.js';
+import { log, redactSecrets } from '../services/logger.js';
 import { renderEmail } from '../services/render.js';
 
 const BREVO_EMAIL_URL = 'https://api.brevo.com/v3/smtp/email';
@@ -19,10 +19,7 @@ function sanitizeErrorBody(body, apiKey, maxLength = MAX_ERROR_BODY_LENGTH) {
   if (apiKey) {
     text = text.replaceAll(apiKey, '[REDACTED]');
   }
-  text = text
-    .replace(/((?:api[_-]?key|token|secret|password|authorization)\s*[:=]\s*["']?)[^"',\s}]+/gi, '$1[REDACTED]')
-    .replace(/\s+/g, ' ')
-    .trim();
+  text = redactSecrets(text).replace(/\s+/g, ' ').trim();
   if (text.length <= maxLength) return text;
   return `${text.slice(0, maxLength - 1).trimEnd()}…`;
 }

@@ -617,12 +617,12 @@ describe('createCallbackHandler', () => {
     }
   });
 
-  it('rw sürerken taslak paylaşıldıysa yeni taslak paylaşılmış mesajı ezmez', async () => {
+  it('rw sürerken taslak paylaşıldıysa yeni taslak closed yapılır ve paylaşılmış mesaj ezilmez (ADR-014)', async () => {
     const oldDraft = makeDraft({ id: 'a'.repeat(64), title: 'Eski' });
     const newDraft = makeDraft({ id: 'a'.repeat(64), title: 'Yeni' });
     let newKey = null;
 
-    const { storage, api, handler } = createHarness({
+    const { storage, api, logger, handler } = createHarness({
       draftService: {
         async run(opts) {
           storage.setStatus(opts.parentKey, 'shared', 'Zeynep');
@@ -649,10 +649,55 @@ describe('createCallbackHandler', () => {
       await handler(makeCtx({ data: `rw:${oldKey}` }));
 
       assert.equal(storage.getDraft(oldKey).status, 'shared');
+      assert.equal(storage.getDraft(newKey).status, 'closed');
       assert.equal(api.calls.length, 1);
       assert.equal(api.calls[0].method, 'sendMessage');
-      assert.equal(api.calls[0].text, renderTelegramHtml(newDraft));
-      assert.equal(storage.getDraft(newKey).message_id, api.calls[0].messageId);
+      assert.equal(api.calls[0].text, 'ℹ️ Bugünün haberi paylaşıldı.');
+      assert.equal(storage.getDraft(newKey).message_id, null);
+      assert.ok(logger.entries.some((e) => e.event === 'callback_draft_closed_concurrent_share'));
+    } finally {
+      storage.close();
+    }
+  });
+
+  it('rw sırasında replaceWithDraft hata verirse eski taslak replaced olmaz ve yeni taslak ayrı gönderilir', async () => {
+    const oldDraft = makeDraft({ id: 'b'.repeat(64), title: 'Eski Taslak' });
+    const newDraft = makeDraft({ id: 'b'.repeat(64), title: 'Yeni Taslak' });
+    let newKey = null;
+
+    const { storage, api, logger, handler } = createHarness({
+      draftService: {
+        async run(opts) {
+          newKey = storage.saveDraft({
+            draft: newDraft,
+            trigger: 'button',
+            parentKey: opts.parentKey,
+            day: '2026-12-19',
+          });
+          return { draft: newDraft, key: newKey, runId: 6 };
+        },
+      },
+    });
+
+    try {
+      const oldKey = storage.saveDraft({
+        draft: oldDraft,
+        trigger: 'cron',
+        day: '2026-12-19',
+        chatId: '-100555',
+        messageId: 600,
+      });
+
+      api.setEditError(new Error('Bad Request: message to edit not found'));
+      await handler(makeCtx({ data: `rw:${oldKey}` }));
+
+      assert.equal(storage.getDraft(oldKey).status, 'pending');
+      assert.equal(api.calls.length, 2);
+      assert.equal(api.calls[0].method, 'editMessageText');
+      assert.equal(api.calls[1].method, 'sendMessage');
+      assert.equal(api.calls[1].text, renderTelegramHtml(newDraft));
+      assert.equal(storage.getDraft(newKey).message_id, api.calls[1].messageId);
+      assert.ok(logger.entries.some((e) => e.event === 'callback_replace_failed'));
     } finally {
       storage.close();
     }

@@ -33,7 +33,9 @@ async function main() {
 
   // Kişi A'nın generateDraft fonksiyonu da aynı SQLite dosyasını kullansın.
   process.env.DB_PATH = config.dbPath;
-  fs.mkdirSync(path.dirname(config.dbPath), { recursive: true });
+  if (config.dbPath !== ':memory:') {
+    fs.mkdirSync(path.dirname(config.dbPath), { recursive: true });
+  }
 
   const sourcesService = createSourcesService({
     sourcesPath: config.sourcesPath,
@@ -68,12 +70,13 @@ async function main() {
     logger: log,
   });
 
+  const telegramEnabled = config.channels.telegram.enabled !== false;
   const draftService = createDraftService({
     storage,
     config,
     logger: log,
     onLate: async ({ draft, key }) => {
-      if (!config.telegramChatId) return;
+      if (!config.telegramChatId || !telegramEnabled) return;
       await telegramChannel.send(draft, { key, late: true });
     },
   });
@@ -87,7 +90,11 @@ async function main() {
       })
     : null;
 
-  const channels = createChannels({ telegram: telegramChannel, email: emailChannel, logger: log });
+  const channels = createChannels({
+    telegram: telegramEnabled ? telegramChannel : null,
+    email: emailChannel,
+    logger: log,
+  });
   const notifier = createNotifier({
     sendMessage: (text) => telegramChannel.sendRaw(text),
     logger: log,
@@ -128,21 +135,22 @@ async function main() {
     log.info('bot_stopping', { signal });
     scheduler?.stop();
     try {
-      await draftService.waitForActive(10000);
-    } catch (err) {
-      log.error('draft_wait_error', { error: err });
-    }
-    try {
       await bot.stop();
     } catch (err) {
       log.error('bot_stop_error', { error: err });
     }
     try {
-      storage.close();
+      await draftService.waitForActive(10000);
     } catch (err) {
-      log.error('storage_close_error', { error: err });
+      log.error('draft_wait_error', { error: err });
+    } finally {
+      try {
+        storage.close();
+      } catch (err) {
+        log.error('storage_close_error', { error: err });
+      }
+      process.exit(0);
     }
-    process.exit(0);
   };
 
   process.on('SIGINT', () => void shutdown('SIGINT'));
@@ -154,6 +162,7 @@ async function main() {
     schedule: config.schedule,
     scheduleOverridden: config.scheduleOverridden,
     idOnlyMode: config.idOnlyMode,
+    telegramEnabled,
     emailEnabled: config.channels.email.enabled,
   });
 

@@ -113,6 +113,19 @@ export function createDraftService({
   const activeTasks = new Set();
 
   /**
+   * `storage.finishRun` hatasının double-fault olarak süreci düşürmesini veya akışı bozmasını önler.
+   * @param {number} runId
+   * @param {Parameters<import('./botStorage.js').BotStorage['finishRun']>[1]} fields
+   */
+  function safeFinishRun(runId, fields) {
+    try {
+      storage.finishRun(runId, fields);
+    } catch (finishErr) {
+      logger.error('finish_run_failed', { runId, error: finishErr });
+    }
+  }
+
+  /**
    * @param {number} ms
    * @returns {Promise<void>}
    */
@@ -144,7 +157,7 @@ export function createDraftService({
       const busyErr = new BusyError();
       const classified = classifyError(busyErr);
       const wrapped = attachClassified(busyErr, classified);
-      storage.finishRun(runId, {
+      safeFinishRun(runId, {
         status: 'error',
         finishedAt: clock().toISOString(),
         errorCode: classified.code,
@@ -187,7 +200,7 @@ export function createDraftService({
       }
 
       if (dailyManualLimit > 0) {
-        const used = storage.countManualRunsForDay?.(getLocalDay(clock(), timezone)) ?? 0;
+        const used = storage.countManualRunsForDay?.(getLocalDay(clock(), timezone), timezone) ?? 0;
         if (used >= dailyManualLimit) {
           const rateErr = new RateLimitError(
             `Günlük manuel taslak limitine ulaşıldı (${used}/${dailyManualLimit}).`,
@@ -282,7 +295,7 @@ export function createDraftService({
         const metrics = extractMetrics(capturedMetrics);
 
         try {
-          storage.finishRun(runId, {
+          safeFinishRun(runId, {
             status: 'error',
             finishedAt: timeoutDate.toISOString(),
             draftId: metrics.draftId,
@@ -338,7 +351,7 @@ export function createDraftService({
                 parentKey,
                 status: 'pending',
               });
-              storage.finishRun(runId, {
+              safeFinishRun(runId, {
                 status: 'ok',
                 finishedAt,
                 draftId,
@@ -361,31 +374,28 @@ export function createDraftService({
             } catch (saveErr) {
               const classified = classifyError(saveErr);
               const wrapped = attachClassified(saveErr, classified);
-              try {
-                storage.finishRun(runId, {
-                  status: 'error',
-                  finishedAt,
-                  draftId,
-                  source,
-                  totalTokens,
-                  errorCode: classified.code,
-                  error: rawErrorMessage(saveErr),
-                });
-              } finally {
-                logger.error('draft_run', {
-                  runId,
-                  trigger,
-                  attempt,
-                  status: 'error',
-                  late: false,
-                  draftId,
-                  source,
-                  totalTokens,
-                  errorCode: classified.code,
-                  error: saveErr,
-                  durationMs,
-                });
-              }
+              safeFinishRun(runId, {
+                status: 'error',
+                finishedAt,
+                draftId,
+                source,
+                totalTokens,
+                errorCode: classified.code,
+                error: rawErrorMessage(saveErr),
+              });
+              logger.error('draft_run', {
+                runId,
+                trigger,
+                attempt,
+                status: 'error',
+                late: false,
+                draftId,
+                source,
+                totalTokens,
+                errorCode: classified.code,
+                error: saveErr,
+                durationMs,
+              });
               reject(wrapped);
             } finally {
               releaseLock();
@@ -403,7 +413,7 @@ export function createDraftService({
               parentKey,
               status: 'late',
             });
-            storage.finishRun(runId, {
+            safeFinishRun(runId, {
               status: 'ok',
               finishedAt,
               draftId,
@@ -462,7 +472,7 @@ export function createDraftService({
             clearTimers();
             const wrapped = attachClassified(err, classified);
             try {
-              storage.finishRun(runId, {
+              safeFinishRun(runId, {
                 status: 'error',
                 finishedAt,
                 draftId,
@@ -492,24 +502,15 @@ export function createDraftService({
           }
 
           // Zaman aşımı sonrası arka plan hatası: unhandledRejection oluşmasını önle.
-          try {
-            storage.finishRun(runId, {
-              status: 'error',
-              finishedAt,
-              draftId,
-              source,
-              totalTokens,
-              errorCode: classified.code,
-              error: rawErrorMessage(err),
-            });
-          } catch (lateFinishErr) {
-            logger.error('draft_late_finish_failed', {
-              runId,
-              trigger,
-              attempt,
-              error: lateFinishErr,
-            });
-          }
+          safeFinishRun(runId, {
+            status: 'error',
+            finishedAt,
+            draftId,
+            source,
+            totalTokens,
+            errorCode: classified.code,
+            error: rawErrorMessage(err),
+          });
           logger.error('draft_run', {
             runId,
             trigger,
@@ -564,6 +565,15 @@ export function createDraftService({
         errorCode: classified.code,
       });
       await delay(retryDelayMs);
+      const retryDay = getLocalDay(clock(), timezone);
+      if (storage.hasMorningRun?.(retryDay)) {
+        logger.info('cron_retry_skipped_already_sent', {
+          trigger,
+          day: retryDay,
+          errorCode: classified.code,
+        });
+        throw attachClassified(err, classified);
+      }
       return await runAttempt({ trigger, attempt: 2, sameItemId, excludeIds, parentKey, onSlow });
     }
   }

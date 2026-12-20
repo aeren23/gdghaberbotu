@@ -217,6 +217,28 @@ describe('telegramChannel', () => {
       storage.close();
     }
   });
+
+  it('replaceWithDraft editMessage hata verirse yeni taslağı eski mesaja bağlamaz', async () => {
+    const storage = createBotStorage(':memory:');
+    const api = makeFakeApi();
+    const logger = makeLogger();
+    const channel = createTelegramChannel({ api, chatId: '-100555', storage, logger });
+
+    try {
+      const draft = makeDraft();
+      const key = storage.saveDraft({ draft, trigger: 'button' });
+      api.setEditError(new Error('Bad Request: message to edit not found'));
+
+      await assert.rejects(
+        () => channel.replaceWithDraft(key, draft, '-100555', 123),
+        /message to edit not found/,
+      );
+      assert.equal(storage.getDraft(key).chat_id, null);
+      assert.equal(storage.getDraft(key).message_id, null);
+    } finally {
+      storage.close();
+    }
+  });
 });
 
 describe('commandHandlers', () => {
@@ -331,5 +353,40 @@ describe('commandHandlers', () => {
     assert.equal(api.calls[1].text, classified.userMessage);
     assert.ok(!api.calls[1].text.includes('secret-detail'));
     assert.deepEqual(api.calls[1].options.reply_markup, { inline_keyboard: [] });
+  });
+
+  it('handleTaslak replaceWithDraft hata verirse yeni mesaj olarak taslağı gönderir (fallback)', async () => {
+    const storage = createBotStorage(':memory:');
+    const api = makeFakeApi();
+    const logger = makeLogger();
+    const telegramChannel = createTelegramChannel({ api, chatId: '-100555', storage, logger });
+    const draft = makeDraft();
+    const key = storage.saveDraft({ draft, trigger: 'command' });
+
+    const handlers = createCommandHandlers({
+      config: { telegramChatId: '-100555' },
+      draftService: {
+        async run() {
+          return { draft, key, runId: 2 };
+        },
+      },
+      telegramChannel,
+      logger,
+    });
+
+    try {
+      api.setEditError(new Error('Bad Request: message to edit not found'));
+      await handlers.handleTaslak({ chat: { id: -100555 } });
+
+      assert.equal(api.calls.length, 3);
+      assert.equal(api.calls[0].method, 'sendMessage');
+      assert.equal(api.calls[1].method, 'editMessageText');
+      assert.equal(api.calls[2].method, 'sendMessage');
+      assert.equal(api.calls[2].text, renderTelegramHtml(draft));
+      assert.equal(storage.getDraft(key).message_id, api.calls[2].messageId);
+      assert.ok(logger.entries.some((e) => e.event === 'taslak_replace_failed'));
+    } finally {
+      storage.close();
+    }
   });
 });

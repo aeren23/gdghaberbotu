@@ -250,3 +250,27 @@ Yalnızca sona ekle. Biçim: `## YYYY-MM-DD — kısa başlık`, altında ne yap
 - Kişi A'nın `VALID_CATEGORIES` sözleşmesi korundu; `sources.json`'a yalnızca `ai|dev|gaming|career` yazılır.
 
 **Sıradaki:** Kullanıcının canlı testleri (Telegram komut menüsü, `/yardim`, Türkçe kategori adlarıyla `/kaynak_ekle`, Windows WhatsApp Desktop emoji testi) ve F7.
+
+---
+
+## 2026-12-20 — Genel kod incelemesi düzeltmeleri
+
+**Ne yapıldı**
+- `src/services/logger.js`, `src/bot/commands.js`, `src/channels/emailChannel.js`: Ortak `redactSecrets(text)` yardımcısı eklendi (`Bearer`, `xkeysib-`, `AIza`, Telegram bot token, URL sorgu parametreleri ve `api_key`/`token`/`secret`/`password`/`authorization` alanları; `Bearer` başlığı `Bearer [REDACTED]` biçimini korur). `serializeValue` içine `WeakSet` ile döngüsel referans koruması (`'[Circular]'`), string maskeleme ve `err.cause` (`{ name, message, code, status }`) serileştirmesi eklendi.
+- `src/services/draftService.js`: Tüm `storage.finishRun` çağrıları `safeFinishRun` üzerinden double-fault korumalı hale getirildi; cron `attempt: 2` öncesinde `hasMorningRun` kontrolü eklendi (`cron_retry_skipped_already_sent`); `countManualRunsForDay` çağrısına `timezone` iletildi.
+- `src/scheduler.js`: `channels.broadcast` sonucu incelenip reddedilen kanallar loglanıyor (Telegram etkin ve reddedildiyse `false` döner); `startup` + `BUSY` durumunda gruba kafa karıştırıcı hata göndermek yerine uyarı loglanıp `false` dönülüyor (`runCatchUpIfNeeded`, `runScheduled` sonucunu döndürür).
+- `src/channels/telegramChannel.js`, `src/bot/callbacks.js`, `src/bot/commands.js`: `send` içinde `sent?.chat?.id ?? chatId` kullanılıyor; `replaceWithDraft` önce `editMessage`, sonra `attachMessage` çağırıyor; `rw`/`nx` akışında `setStatus(key, 'replaced')` yalnızca `replaceWithDraft` başarılı olduktan sonra çalışıyor (hata veya eksik mesajda `send` fallback); `rw`/`nx` sürerken eski taslak `shared`/`closed` olmuşsa veya aynı gün başka bir `shared` taslak varsa (`storage.hasSharedForDay`) yeni taslak `closed` yapılıp `"ℹ️ Bugünün haberi paylaşıldı."` notu gönderiliyor (ADR-014); `handleTaslak` `replaceWithDraft` hatasında `send` fallback (ardından hata düzenleme) yapıyor.
+- `src/config/index.js`, `src/channels/index.js`, `src/index.js`: `DB_PATH=':memory:'` desteği (varsayılan `sourcesPath`: `./storage/sources.json`, `mkdirSync` atlama); `channels.telegram.enabled: false` desteği (`createChannels` `telegram: null` kabul eder); `buildConfig` içine `schedule` (`cron.validate`), `timezone`, `morningStart`/`catchUpUntil` (`HH:MM` ve `morningStart < catchUpUntil`) ve `slowNoticeMs`/`hardTimeoutMs`/`retryDelayMs` (`> 0`) doğrulamaları eklendi; kapanış sırası `scheduler.stop()` → `await bot.stop()` → `await draftService.waitForActive(10000)` → `finally { storage.close(); process.exit(0); }` olarak güncellendi.
+- `src/bot/commands.js`: `/kaynaklar` çıktısı `4000` karakterlik parçalara bölünerek gönderiliyor.
+- `src/services/errors.js`: `429` tespiti daraltılarak `'article 14290'` / `'line 429'` gibi yanlış pozitifler önlendi; `NO_FEEDS` mesajı tetikleyiciden bağımsız hale getirildi.
+- `src/services/botStorage.js`: `hasSharedForDay(day)` eklendi ve `lastManualRun()` sorgusuna `AND status != 'interrupted'` koşulu konuldu.
+- `src/services/sourcesService.js`: Atomik `rename` için Windows `EPERM`/`EBUSY` 3 denemelik backoff (`30/60/120 ms`) eklendi; kaynak adındaki ardışık boşluk/satır sonları tek boşluğa indirildi.
+- `src/services/render.js`, `src/bot/commands.js`: `isSafeHttpUrl` eklendi; `renderTelegramHtml`, `renderEmail` ve `/kaynaklar` yalnızca `http:`/`https:` URL'leri için `<a>` üretiyor.
+- `compose.yaml` (`stop_grace_period: 15s`), `package.json` (`description`) ve `docs/state.md` (Kişi A'ya `src/content/index.js:113-114` bağlantı sızıntısı ile `rssCollector.js:90` / `extractor.js:87` boyut sınırı notları) güncellendi.
+- Tüm düzeltmeler için birim testler eklendi/güncellendi.
+
+**Dikkat**
+- `src/content/` klasörüne ve `data/sources.json` dosyasına dokunulmadı; yeni npm paketi eklenmedi; push/PR yapılmadı.
+- ADR-014 eşzamanlı paylaşım davranışı gereği `tests/callbacks.test.js` içindeki eşzamanlı `ok`/`rw` testi güncellendi.
+
+**Sıradaki:** Kullanıcının canlı testleri ve F7.

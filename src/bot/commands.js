@@ -1,8 +1,8 @@
 import { CATEGORY_EMOJI } from '../content/formatter.js';
 import { loadSources } from '../content/rssCollector.js';
 import { classifyError } from '../services/errors.js';
-import { log } from '../services/logger.js';
-import { escapeHtml } from '../services/render.js';
+import { log, redactSecrets } from '../services/logger.js';
+import { escapeHtml, isSafeHttpUrl } from '../services/render.js';
 import { getLocalDay, getLocalTime } from '../services/time.js';
 import { isGroupAdmin } from './auth.js';
 
@@ -66,13 +66,7 @@ function formatLocalDateTime(value, timeZone) {
  */
 function sanitizeShortError(errorText, maxLength = 160) {
   if (!errorText) return '';
-  const cleaned = String(errorText)
-    .replace(/AIza[0-9A-Za-z_-]{10,}/g, '[REDACTED]')
-    .replace(/\b\d{6,}:[A-Za-z0-9_-]{20,}\b/g, '[REDACTED]')
-    .replace(/\bBearer\s+\S+/gi, 'Bearer [REDACTED]')
-    .replace(/((?:api[_-]?key|token|secret|password|authorization)\s*[:=]\s*)\S+/gi, '$1[REDACTED]')
-    .replace(/\s+/g, ' ')
-    .trim();
+  const cleaned = redactSecrets(String(errorText)).replace(/\s+/g, ' ').trim();
   if (cleaned.length <= maxLength) return cleaned;
   return `${cleaned.slice(0, maxLength - 1).trimEnd()}…`;
 }
@@ -240,6 +234,29 @@ export function createCommandHandlers({
         messageId: placeholderMessageId,
         error: err,
       });
+      try {
+        await telegramChannel.send(result.draft, { key: result.key });
+      } catch (sendErr) {
+        logger.error('taslak_fallback_send_failed', {
+          key: result.key,
+          error: sendErr,
+        });
+        try {
+          await telegramChannel.editMessage(
+            placeholderChatId,
+            placeholderMessageId,
+            '⚠️ Taslak hazırlandı ancak mesaj güncellenemedi. Ayrıntılar loglarda.',
+            { replyMarkup: { inline_keyboard: [] } },
+          );
+        } catch (editErr) {
+          logger.error('taslak_fallback_edit_failed', {
+            key: result.key,
+            chatId: placeholderChatId,
+            messageId: placeholderMessageId,
+            error: editErr,
+          });
+        }
+      }
     }
   }
 
@@ -365,14 +382,37 @@ export function createCommandHandlers({
       sections.push('');
       sections.push(`${emoji} <b>${escapeHtml(label)} (${escapeHtml(category)})</b>`);
       for (const item of items) {
-        sections.push(`• <a href="${escapeHtml(item.url)}">${escapeHtml(item.name)}</a>`);
+        const nameHtml = escapeHtml(item.name);
+        sections.push(
+          isSafeHttpUrl(item.url)
+            ? `• <a href="${escapeHtml(item.url)}">${nameHtml}</a>`
+            : `• ${nameHtml}`,
+        );
       }
     }
 
-    await ctx.reply(sections.join('\n'), {
-      parse_mode: 'HTML',
-      link_preview_options: { is_disabled: true },
-    });
+    /** @type {string[]} */
+    const chunks = [];
+    let current = '';
+    for (const line of sections) {
+      const next = current ? `${current}\n${line}` : line;
+      if (next.length > MAX_TELEGRAM_MESSAGE_LENGTH && current) {
+        chunks.push(current);
+        current = line;
+      } else {
+        current = next;
+      }
+    }
+    if (current) {
+      chunks.push(current);
+    }
+
+    for (const chunk of chunks) {
+      await ctx.reply(chunk, {
+        parse_mode: 'HTML',
+        link_preview_options: { is_disabled: true },
+      });
+    }
   }
 
   /**

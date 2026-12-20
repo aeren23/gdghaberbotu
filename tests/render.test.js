@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { formatDraftText } from '../src/content/formatter.js';
 import {
   escapeHtml,
+  isSafeHttpUrl,
   renderTelegramHtml,
   buildWhatsAppLink,
   renderEmail,
@@ -125,5 +126,25 @@ describe('render helpers', () => {
     assert.ok(email.html.includes('🎓 <b>Node 24 &lt;LTS&gt; &amp; Yenilikler</b>'));
     assert.ok(email.html.includes('&quot;kararlı&quot;'));
     assert.ok(email.html.includes(escapeHtml(draft.text)));
+  });
+
+  it('isSafeHttpUrl yalnızca http/https kabul eder; güvensiz URL için <a> üretilmez', () => {
+    assert.equal(isSafeHttpUrl('https://example.com/haber'), true);
+    assert.equal(isSafeHttpUrl('http://example.com/haber'), true);
+    assert.equal(isSafeHttpUrl('javascript:alert(1)'), false);
+    assert.equal(isSafeHttpUrl('data:text/html,<script>alert(1)</script>'), false);
+    assert.equal(isSafeHttpUrl('not-a-url'), false);
+
+    const unsafeDraft = makeDraft({
+      url: 'javascript:alert(1)',
+      source: 'Unsafe <Source>',
+    });
+    const tgHtml = renderTelegramHtml(unsafeDraft);
+    const email = renderEmail(unsafeDraft);
+
+    assert.ok(!tgHtml.includes('<a '));
+    assert.ok(tgHtml.includes('🔗 Detaylı bilgi için: Unsafe &lt;Source&gt;'));
+    assert.ok(!email.html.includes('<a '));
+    assert.ok(email.html.includes('🔗 Detaylı bilgi için: Unsafe &lt;Source&gt;'));
   });
 });

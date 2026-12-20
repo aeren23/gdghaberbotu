@@ -830,4 +830,135 @@ describe('createDraftService', () => {
       storage.close();
     }
   });
+
+  it('safeFinishRun: finishRun hata fırlattığında hardTimer çökmez, ret yolu askıda kalmaz ve onLate yine çağrılır', async () => {
+    const fake = createFakeClockAndTimers('2026-12-20T06:00:00.000Z');
+    const storage = createBotStorage(':memory:', { now: fake.clock, timeZone: DEFAULT_CONFIG.timezone });
+    const logSpy = createLogSpy(fake.clock);
+    const origFinishRun = storage.finishRun.bind(storage);
+    storage.finishRun = () => {
+      throw new Error('sqlite disk full');
+    };
+
+    try {
+      // 1) Normal !timedOut ret yolu askıda kalmadan reddedilir ve finish_run_failed loglanır
+      const failService = createDraftService({
+        storage,
+        clock: fake.clock,
+        timers: fake.timers,
+        config: DEFAULT_CONFIG,
+        logger: logSpy.logger,
+        generate: async () => {
+          throw new Error('GEMINI_API_KEY missing');
+        },
+      });
+      await assert.rejects(() => failService.run({ trigger: 'command' }), /GEMINI_API_KEY/);
+      assert.equal(failService.isBusy(), false);
+      assert.ok(logSpy.entries().some((e) => e.event === 'finish_run_failed'));
+
+      // 2) hardTimer ve geç başarı: finishRun fırlatsa da HardTimeoutError döner ve onLate çağrılır
+      const deferred = createDeferred();
+      const lateCalls = [];
+      const lateService = createDraftService({
+        storage,
+        clock: fake.clock,
+        timers: fake.timers,
+        config: DEFAULT_CONFIG,
+        logger: logSpy.logger,
+        onLate: async (payload) => {
+          lateCalls.push(payload);
+        },
+        generate: () => deferred.promise,
+      });
+
+      const timeoutCheck = assert.rejects(
+        () => lateService.run({ trigger: 'command' }),
+        HardTimeoutError,
+      );
+      await fake.advance(180000);
+      await timeoutCheck;
+      assert.equal(lateService.isBusy(), false);
+
+      const lateDraft = makeDraft('lf');
+      deferred.resolve(lateDraft);
+      await flushMicrotasks();
+      await lateService.waitForActive(1000);
+
+      assert.equal(lateCalls.length, 1);
+      assert.deepEqual(lateCalls[0].draft, lateDraft);
+      assert.ok(logSpy.entries().filter((e) => e.event === 'finish_run_failed').length >= 3);
+    } finally {
+      storage.finishRun = origFinishRun;
+      storage.close();
+    }
+  });
+
+  it('cron retry öncesinde hasMorningRun true ise attempt 2 atlanır ve loglanır; countManualRunsForDay timezone alır', async () => {
+    const fake = createFakeClockAndTimers('2026-12-20T06:00:00.000Z');
+    const baseStorage = createBotStorage(':memory:', { now: fake.clock, timeZone: 'UTC' });
+    const logSpy = createLogSpy(fake.clock);
+    const countArgs = [];
+    const origCount = baseStorage.countManualRunsForDay.bind(baseStorage);
+    const storageProxy = Object.create(baseStorage);
+    storageProxy.countManualRunsForDay = (day, tz) => {
+      countArgs.push([day, tz]);
+      return origCount(day, tz);
+    };
+
+    let calls = 0;
+    const service = createDraftService({
+      storage: storageProxy,
+      clock: fake.clock,
+      timers: fake.timers,
+      config: { ...DEFAULT_CONFIG, dailyManualLimit: 5, timezone: 'Europe/Istanbul' },
+      logger: logSpy.logger,
+      generate: async () => {
+        calls += 1;
+        if (calls === 1) {
+          throw Object.assign(new Error('RESOURCE_EXHAUSTED'), { status: 429 });
+        }
+        return makeDraft('should-not-run');
+      },
+    });
+
+    try {
+      // countManualRunsForDay ikinci argüman olarak timezone alır
+      const cmdService = createDraftService({
+        storage: storageProxy,
+        clock: fake.clock,
+        timers: fake.timers,
+        config: { ...DEFAULT_CONFIG, dailyManualLimit: 5, timezone: 'Europe/Istanbul' },
+        logger: logSpy.logger,
+        generate: async () => makeDraft('tz'),
+      });
+      await cmdService.run({ trigger: 'command' });
+      assert.deepEqual(countArgs, [['2026-12-20', 'Europe/Istanbul']]);
+
+      // Cron deneme 1 geçici hata verir; bekleme sırasında startup başarılı sabah çalışması kaydeder.
+      const cronPromise = service.run({ trigger: 'cron' });
+      const check = assert.rejects(
+        () => cronPromise,
+        (err) => err?.classified?.code === 'QUOTA',
+      );
+      await flushMicrotasks();
+      assert.equal(calls, 1);
+
+      const startupId = baseStorage.startRun({
+        trigger: 'startup',
+        startedAt: '2026-12-20T06:01:00.000Z',
+      });
+      baseStorage.finishRun(startupId, {
+        status: 'ok',
+        finishedAt: '2026-12-20T06:01:10.000Z',
+      });
+
+      await fake.advance(120000);
+      await check;
+
+      assert.equal(calls, 1);
+      assert.ok(logSpy.entries().some((e) => e.event === 'cron_retry_skipped_already_sent'));
+    } finally {
+      baseStorage.close();
+    }
+  });
 });

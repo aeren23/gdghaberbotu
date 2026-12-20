@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import cron from 'node-cron';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -31,6 +32,25 @@ function cleanString(value) {
   return typeof value === 'string' ? value.trim() : '';
 }
 
+const HHMM_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+/**
+ * Pozitif milisaniye ayarını doğrular; eksikse varsayılanı döndürür.
+ * @param {unknown} value
+ * @param {number} fallback
+ * @param {string} name
+ * @returns {number}
+ */
+function resolvePositiveMs(value, fallback, name) {
+  if (value === undefined || value === null) {
+    return fallback;
+  }
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
+    throw new Error(`${name} pozitif bir sayı (ms) olmalıdır. Verilen: ${String(value)}.`);
+  }
+  return value;
+}
+
 /**
  * Ortam değişkenleri ve config.json içeriğini birleştirip doğrular,
  * dondurulmuş bir yapılandırma nesnesi döndürür.
@@ -48,9 +68,17 @@ export function buildConfig({ env = {}, fileConfig = {} } = {}) {
   const nodeEnv = cleanString(env.NODE_ENV) || 'development';
   const isProduction = nodeEnv === 'production';
   const scheduleOverride = cleanString(env.SCHEDULE_OVERRIDE);
-  const dbPath = path.resolve(cleanString(env.DB_PATH) || './storage/haber-botu.sqlite');
+  const rawDbPath = cleanString(env.DB_PATH);
+  const dbPath =
+    rawDbPath === ':memory:'
+      ? ':memory:'
+      : path.resolve(rawDbPath || './storage/haber-botu.sqlite');
+  const rawSourcesPath = cleanString(env.SOURCES_PATH);
   const sourcesPath = path.resolve(
-    cleanString(env.SOURCES_PATH) || path.join(path.dirname(dbPath), 'sources.json'),
+    rawSourcesPath ||
+      (dbPath === ':memory:'
+        ? './storage/sources.json'
+        : path.join(path.dirname(dbPath), 'sources.json')),
   );
   const telegramAdminIds = cleanString(env.TELEGRAM_ADMIN_IDS)
     .split(',')
@@ -59,12 +87,34 @@ export function buildConfig({ env = {}, fileConfig = {} } = {}) {
 
   const baseSchedule = cleanString(fileConfig.schedule) || '0 9 * * *';
   const schedule = scheduleOverride || baseSchedule;
+  if (!cron.validate(schedule)) {
+    throw new Error(`Geçersiz cron zamanlama ifadesi (schedule): "${schedule}".`);
+  }
+
   const morningStart = cleanString(fileConfig.morningStart) || '09:00';
-  const timezone = cleanString(fileConfig.timezone) || 'Europe/Istanbul';
-  const slowNoticeMs = Number.isFinite(fileConfig.slowNoticeMs) ? fileConfig.slowNoticeMs : 45000;
-  const hardTimeoutMs = Number.isFinite(fileConfig.hardTimeoutMs) ? fileConfig.hardTimeoutMs : 180000;
   const catchUpUntil = cleanString(fileConfig.catchUpUntil) || '12:00';
-  const retryDelayMs = Number.isFinite(fileConfig.retryDelayMs) ? fileConfig.retryDelayMs : 120000;
+  if (!HHMM_RE.test(morningStart)) {
+    throw new Error(`Geçersiz morningStart biçimi (HH:MM bekleniyor): "${morningStart}".`);
+  }
+  if (!HHMM_RE.test(catchUpUntil)) {
+    throw new Error(`Geçersiz catchUpUntil biçimi (HH:MM bekleniyor): "${catchUpUntil}".`);
+  }
+  if (morningStart >= catchUpUntil) {
+    throw new Error(
+      `morningStart (${morningStart}) değeri catchUpUntil (${catchUpUntil}) değerinden küçük olmalıdır.`,
+    );
+  }
+
+  const timezone = cleanString(fileConfig.timezone) || 'Europe/Istanbul';
+  try {
+    new Intl.DateTimeFormat('en-CA', { timeZone: timezone });
+  } catch {
+    throw new Error(`Geçersiz saat dilimi (timezone): "${timezone}".`);
+  }
+
+  const slowNoticeMs = resolvePositiveMs(fileConfig.slowNoticeMs, 45000, 'slowNoticeMs');
+  const hardTimeoutMs = resolvePositiveMs(fileConfig.hardTimeoutMs, 180000, 'hardTimeoutMs');
+  const retryDelayMs = resolvePositiveMs(fileConfig.retryDelayMs, 120000, 'retryDelayMs');
   const manualCooldownMs =
     Number.isFinite(fileConfig.manualCooldownMs) && fileConfig.manualCooldownMs >= 0
       ? fileConfig.manualCooldownMs

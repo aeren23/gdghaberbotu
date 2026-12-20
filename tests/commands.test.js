@@ -286,6 +286,40 @@ describe('kaynak yönetim komutları ve /durum manuel kullanım', () => {
     assert.ok(ctx.replies[0].text.includes('Dinamik Kaynak'));
   });
 
+  it('/kaynaklar 4000 karakteri aşan listeyi birden fazla mesaja böler ve güvensiz href üretmez', async () => {
+    const ctx = makeCtx('/kaynaklar');
+    const manySources = Array.from({ length: 85 }, (_, i) => ({
+      name: `Kaynak ${i + 1} - Teknoloji ve Yazılım Haberleri`,
+      url:
+        i === 0
+          ? 'javascript:alert(1)'
+          : `https://example.com/feeds/teknoloji-yazilim-haber-${i + 1}/rss.xml`,
+      category: 'dev',
+      weight: 1,
+    }));
+
+    const handlers = createCommandHandlers({
+      sourcesService: {
+        async list() {
+          return manySources;
+        },
+      },
+    });
+
+    await handlers.handleKaynaklar(ctx);
+
+    assert.ok(ctx.replies.length >= 2);
+    for (const reply of ctx.replies) {
+      assert.ok(reply.text.length <= 4000, `Mesaj uzunluğu 4000 sınırını aştı: ${reply.text.length}`);
+      assert.equal(reply.options.parse_mode, 'HTML');
+      assert.equal(reply.options.link_preview_options.is_disabled, true);
+    }
+    const combined = ctx.replies.map((r) => r.text).join('\n');
+    assert.ok(!combined.includes('javascript:alert(1)'));
+    assert.ok(combined.includes('• Kaynak 1 - Teknoloji ve Yazılım Haberleri'));
+    assert.ok(combined.includes('Kaynak 85 - Teknoloji ve Yazılım Haberleri'));
+  });
+
   it('/durum dailyManualLimit > 0 iken bugünkü manuel kullanım (X / Y) satırını gösterir', async () => {
     const storage = createBotStorage(':memory:', { timeZone: 'Europe/Istanbul' });
     try {

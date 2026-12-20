@@ -19,6 +19,22 @@ export function escapeHtml(str) {
 }
 
 /**
+ * URL'nin güvenli bir `http:` veya `https:` adresi olup olmadığını kontrol eder.
+ *
+ * @param {unknown} url
+ * @returns {boolean}
+ */
+export function isSafeHttpUrl(url) {
+  if (typeof url !== 'string' || !url.trim()) return false;
+  try {
+    const parsed = new URL(url.trim());
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Taslağı Telegram `parse_mode: 'HTML'` formatında tek mesaj gövdesine dönüştürür (architecture.md §4).
  * Önizleme `draft` alanlarından ayrı üretilir; `<pre>` içinde ham `draft.text` (escape edilmiş) yer alır.
  *
@@ -38,12 +54,15 @@ export function renderTelegramHtml(
 ) {
   const emoji = CATEGORY_EMOJI[draft.category] || '💻';
   const sourceLabel = draft.source || draft.url;
+  const sourceLink = isSafeHttpUrl(draft.url)
+    ? `<a href="${escapeHtml(draft.url)}">${escapeHtml(sourceLabel)}</a>`
+    : escapeHtml(sourceLabel);
 
   const prefix = lateNote ? '⏱️ <i>Geç gelen taslak:</i>\n\n' : '';
   const body = [
     `${emoji} <b>${escapeHtml(draft.title)}</b>`,
     escapeHtml(draft.summary),
-    `🔗 Detaylı bilgi için: <a href="${escapeHtml(draft.url)}">${escapeHtml(sourceLabel)}</a>`,
+    `🔗 Detaylı bilgi için: ${sourceLink}`,
     `💬 ${escapeHtml(draft.question)}`,
     '',
     '📋 <i>Kopyalanacak metin:</i>',
@@ -86,10 +105,13 @@ export function buildWhatsAppLink(text) {
 export function renderEmail(draft) {
   const emoji = CATEGORY_EMOJI[draft.category] || '💻';
   const sourceLabel = draft.source || draft.url;
+  const sourceLink = isSafeHttpUrl(draft.url)
+    ? `<a href="${escapeHtml(draft.url)}">${escapeHtml(sourceLabel)}</a>`
+    : escapeHtml(sourceLabel);
   const html = [
     `<p>${emoji} <b>${escapeHtml(draft.title)}</b></p>`,
     `<p>${escapeHtml(draft.summary)}</p>`,
-    `<p>🔗 Detaylı bilgi için: <a href="${escapeHtml(draft.url)}">${escapeHtml(sourceLabel)}</a></p>`,
+    `<p>🔗 Detaylı bilgi için: ${sourceLink}</p>`,
     `<p>💬 ${escapeHtml(draft.question)}</p>`,
     '<hr>',
     `<pre style="white-space:pre-wrap;font-family:inherit">${escapeHtml(draft.text)}</pre>`,
